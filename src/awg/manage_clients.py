@@ -41,7 +41,15 @@ def detect_container_name():
         return env_name
     if not shutil.which("docker"):
         return None
-    res = subprocess.run("docker ps --format '{{.Names}}' 2>/dev/null", shell=True, capture_output=True, text=True)
+    try:
+        res = subprocess.run(
+            "docker ps --format '{{.Names}}' 2>/dev/null",
+            shell=True, capture_output=True, text=True, timeout=5
+        )
+    except Exception:
+        return None
+    if res.returncode != 0:
+        return None
     names = [n.strip() for n in res.stdout.splitlines() if n.strip()]
     for cand in ("amnezia-awg2", "amnezia-awg", "awg-server"):
         if cand in names:
@@ -61,9 +69,12 @@ def detect_execution_mode():
 
     cand = detect_container_name()
     if cand:
-        res = subprocess.run(f"docker inspect -f '{{{{.State.Running}}}}' {cand} 2>/dev/null", shell=True, capture_output=True, text=True)
-        if res.returncode == 0 and res.stdout.strip() == "true":
-            return "container", cand
+        try:
+            res = subprocess.run(f"docker inspect -f '{{{{.State.Running}}}}' {cand} 2>/dev/null", shell=True, capture_output=True, text=True, timeout=5)
+            if res.returncode == 0 and res.stdout.strip() == "true":
+                return "container", cand
+        except Exception:
+            pass
 
     if shutil.which("awg") or safe_exists("/etc/amnezia/amneziawg/awg0.conf"):
         return "host", None
@@ -129,8 +140,13 @@ def get_clients_table_path():
         return "/opt/amnezia/awg/clientsTable"
     return str(AWG_DIR / "clientsTable.json")
 
-def run_cmd(cmd, check=False, input_data=None):
-    res = subprocess.run(cmd, shell=True, capture_output=True, text=True, input=input_data)
+def run_cmd(cmd, check=False, input_data=None, timeout=10):
+    try:
+        res = subprocess.run(cmd, shell=True, capture_output=True, text=True, input=input_data, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        if check:
+            raise RuntimeError(f"Timeout ({timeout}s) expired for command: {cmd}")
+        return "", f"Timeout ({timeout}s) expired for command: {cmd}", 124
     if check and res.returncode != 0:
         raise RuntimeError(f"Command failed ({res.returncode}): {cmd}\nstderr: {res.stderr}\nstdout: {res.stdout}")
     return res.stdout.strip(), res.stderr.strip(), res.returncode
@@ -427,7 +443,15 @@ def load_clients_table():
     return []
 
 def save_clients_table(table):
-    write_backend_file(get_clients_table_path(), json.dumps(table, indent=4, ensure_ascii=False))
+    target = get_clients_table_path()
+    tmp = target + ".tmp"
+    write_backend_file(tmp, json.dumps(table, indent=4, ensure_ascii=False))
+    if EXEC_MODE == "container" and CONTAINER:
+        _, _, rc = run_cmd(f"docker exec {CONTAINER} mv -f {tmp} {target}")
+        if rc != 0 and safe_exists(tmp):
+            Path(tmp).replace(Path(target))
+    else:
+        Path(tmp).replace(Path(target))
 
 def parse_duration(duration_str: str) -> timedelta | datetime | None:
     """Parses duration strings like '30d', '12h', '60m', or exact dates 'YYYY-MM-DD'."""

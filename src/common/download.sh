@@ -121,18 +121,18 @@ FALLBACK = {
         'aarch64': ('https://github.com/erebe/wstunnel/releases/download/v11.1.0/wstunnel_11.1.0_linux_arm64.tar.gz', '148895f957a68be39e2b65d28c5f2065b9c58c4a0cfd48c560b2b3267f398464', 26214400, '11.1.0')
     },
     'sing-box': {
-        'x86_64': ('https://github.com/SagerNet/sing-box/releases/download/v1.14.4/sing-box-1.14.4-linux-amd64.tar.gz', '699a1b510aa4396b2176d32d1181920399ebf1e267835da6f3b598d0f7c24968', 52428800, '1.14.4'),
-        'aarch64': ('https://github.com/SagerNet/sing-box/releases/download/v1.14.4/sing-box-1.14.4-linux-arm64.tar.gz', '436441f76ee2f7fe21b5b2d426d3cb261a480455a704865789ad533e4273ec26', 52428800, '1.14.4')
+        'x86_64': ('https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-linux-amd64.tar.gz', '4ee312005becc6cdb9315508f42238d2908eac62cde895d2000aa278ec7feeec', 52428800, '1.14.11'),
+        'aarch64': ('https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-linux-arm64.tar.gz', 'ec4d676f4f92b6f75065eb9b8e5ea9a3f4181d0624ba1517b5bebd4409bf4182', 52428800, '1.14.11')
     },
     'zapret': {
         'all': ('https://github.com/bol-van/zapret/releases/download/v72.13/zapret-v72.13.tar.gz', '25c74e6c5f48963fa244c2955e76694a07c39447245a0457e2efdc74b3317e68', 20971520, '72.13')
     },
     'AdGuardHome': {
-        'x86_64': ('https://github.com/AdguardTeam/AdGuardHome/releases/download/v0.107.79/AdGuardHome_linux_amd64.tar.gz', 'c48f4a43000665484c5ec28177de11a004759b620dae8f77b2aabefc9ef3687f', 41943040, '0.107.79'),
-        'aarch64': ('https://github.com/AdguardTeam/AdGuardHome/releases/download/v0.107.79/AdGuardHome_linux_arm64.tar.gz', '3f7893c18e8aaadc456d0452839190561c306ca95175a2254958be80a769c1ae', 41943040, '0.107.79')
+        'x86_64': ('https://github.com/AdguardTeam/AdGuardHome/releases/download/v1.0.3/AdGuardHome_linux_amd64.tar.gz', 'a0c599480f511178abec1fe1c05a7a7656a9772611618f1968243bd62ccabd2e', 41943040, '1.0.3'),
+        'aarch64': ('https://github.com/AdguardTeam/AdGuardHome/releases/download/v1.0.3/AdGuardHome_linux_arm64.tar.gz', '87ccc0d235f4d6b1746ca173d4df9e6badda0a03ff91c499c4bf6d2df78cee45', 41943040, '1.0.3')
     },
     'acme.sh': {
-        'all': ('https://github.com/acmesh-official/acme.sh/archive/refs/tags/3.1.6.tar.gz', '0d3f9000ac44a6331314742a88c475f79134e24fc991997883652adc59efc486', 2097152, '3.1.6')
+        'all': ('https://github.com/acmesh-official/acme.sh/archive/refs/tags/3.1.8.tar.gz', '86aaff8ad8b4fd1c93a3fd376d2f7a90640d904fd84ccb28fdb60bdd72a1a3a7', 2097152, '3.1.8')
     }
 }
 

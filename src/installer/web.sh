@@ -208,7 +208,9 @@ EOF
             done
         else
             chmod 750 /etc/ssl/acme 2>/dev/null || true
-            chown -R root:www-data /etc/ssl/acme 2>/dev/null || true
+            local _ng_grp="www-data"
+            getent group www-data >/dev/null 2>&1 || _ng_grp="nginx"
+            chown -R "root:${_ng_grp}" /etc/ssl/acme 2>/dev/null || true
             for dom in "${ALL_DOMAINS[@]}"; do
                 if [ -d "/etc/ssl/acme/$dom" ]; then
                     chmod 750 "/etc/ssl/acme/$dom" 2>/dev/null || true

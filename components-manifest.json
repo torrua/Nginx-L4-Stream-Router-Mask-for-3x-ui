@@ -39,23 +39,23 @@
       }
     },
     "sing-box": {
-      "version": "1.14.4",
+      "version": "1.14.11",
       "status": "stable",
       "license": "GPL-3.0-or-later",
       "upstream": "https://github.com/SagerNet/sing-box",
       "max_size_bytes": 52428800,
       "artifacts": {
         "x86_64": {
-          "url": "https://github.com/SagerNet/sing-box/releases/download/v1.14.4/sing-box-1.14.4-linux-amd64.tar.gz",
-          "sha256": "699a1b510aa4396b2176d32d1181920399ebf1e267835da6f3b598d0f7c24968"
+          "url": "https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-linux-amd64.tar.gz",
+          "sha256": "4ee312005becc6cdb9315508f42238d2908eac62cde895d2000aa278ec7feeec"
         },
         "aarch64": {
-          "url": "https://github.com/SagerNet/sing-box/releases/download/v1.14.4/sing-box-1.14.4-linux-arm64.tar.gz",
-          "sha256": "436441f76ee2f7fe21b5b2d426d3cb261a480455a704865789ad533e4273ec26"
+          "url": "https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-linux-arm64.tar.gz",
+          "sha256": "ec4d676f4f92b6f75065eb9b8e5ea9a3f4181d0624ba1517b5bebd4409bf4182"
         }
       },
       "experimental": {
-        "version": "1.15.0-alpha.13",
+        "version": "1.15.0-beta.6",
         "status": "alpha",
         "description": "Next-gen MASQUE QUIC protocol support"
       }
@@ -74,32 +74,32 @@
       }
     },
     "AdGuardHome": {
-      "version": "0.107.79",
+      "version": "1.0.3",
       "status": "stable",
       "license": "GPL-3.0",
       "upstream": "https://github.com/AdguardTeam/AdGuardHome",
       "max_size_bytes": 41943040,
       "artifacts": {
         "x86_64": {
-          "url": "https://github.com/AdguardTeam/AdGuardHome/releases/download/v0.107.79/AdGuardHome_linux_amd64.tar.gz",
-          "sha256": "c48f4a43000665484c5ec28177de11a004759b620dae8f77b2aabefc9ef3687f"
+          "url": "https://github.com/AdguardTeam/AdGuardHome/releases/download/v1.0.3/AdGuardHome_linux_amd64.tar.gz",
+          "sha256": "a0c599480f511178abec1fe1c05a7a7656a9772611618f1968243bd62ccabd2e"
         },
         "aarch64": {
-          "url": "https://github.com/AdguardTeam/AdGuardHome/releases/download/v0.107.79/AdGuardHome_linux_arm64.tar.gz",
-          "sha256": "3f7893c18e8aaadc456d0452839190561c306ca95175a2254958be80a769c1ae"
+          "url": "https://github.com/AdguardTeam/AdGuardHome/releases/download/v1.0.3/AdGuardHome_linux_arm64.tar.gz",
+          "sha256": "87ccc0d235f4d6b1746ca173d4df9e6badda0a03ff91c499c4bf6d2df78cee45"
         }
       }
     },
     "acme.sh": {
-      "version": "3.1.6",
+      "version": "3.1.8",
       "status": "stable",
       "license": "GPL-3.0",
       "upstream": "https://github.com/acmesh-official/acme.sh",
       "max_size_bytes": 2097152,
       "artifacts": {
         "all": {
-          "url": "https://github.com/acmesh-official/acme.sh/archive/refs/tags/3.1.6.tar.gz",
-          "sha256": "0d3f9000ac44a6331314742a88c475f79134e24fc991997883652adc59efc486"
+          "url": "https://github.com/acmesh-official/acme.sh/archive/refs/tags/3.1.8.tar.gz",
+          "sha256": "86aaff8ad8b4fd1c93a3fd376d2f7a90640d904fd84ccb28fdb60bdd72a1a3a7"
         }
       }
     }

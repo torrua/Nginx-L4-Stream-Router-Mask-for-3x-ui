@@ -734,9 +734,9 @@ with open(key_file, 'w') as kf:
 with open(pub_file, 'w') as pf:
     pf.write(pub_hex + '\n')
 EOF_DNSTT_KEY
-            if [ ! -f /etc/dnstt/server.key ] || [ ! -f /etc/dnstt/server.pub ]; then
-                head /dev/urandom 2>/dev/null | tr -dc 0-9a-f | head -c 64 > /etc/dnstt/server.key 2>/dev/null || echo "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" > /etc/dnstt/server.key
-                head /dev/urandom 2>/dev/null | tr -dc 0-9a-f | head -c 64 > /etc/dnstt/server.pub 2>/dev/null || echo "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210" > /etc/dnstt/server.pub
+            if [ ! -s /etc/dnstt/server.key ] || [ ! -s /etc/dnstt/server.pub ]; then
+                err "Не удалось сгенерировать валидную пару ключей Curve25519 для DNSTT."
+                return 1
             fi
         fi
         chmod 600 /etc/dnstt/server.key /etc/dnstt/server.pub 2>/dev/null || true
@@ -829,7 +829,7 @@ setup_mieru_service() {
     fi
 
     if [ ! -x "$mita_bin" ]; then
-        local mita_ver="3.39.0"
+        local mita_ver="3.41.0"
         local mita_tmp="/tmp/mita_${mita_ver}_$$"
         mkdir -p "$mita_tmp"
         local dl_url="https://github.com/enfein/mieru/releases/download/v${mita_ver}/mita_${mita_ver}_linux_${mita_arch}.tar.gz"
@@ -861,7 +861,12 @@ setup_mieru_service() {
     local m_compat_file="${MIERU_COMPAT_CONFIG_FILE:-/etc/mita_server_config.json}"
 
     if ! id -u mita >/dev/null 2>&1; then
-        useradd --system --no-create-home --user-group mita 2>/dev/null || true
+        if command -v useradd >/dev/null 2>&1; then
+            useradd --system --no-create-home --user-group mita 2>/dev/null || true
+        elif command -v adduser >/dev/null 2>&1; then
+            addgroup -S mita 2>/dev/null || true
+            adduser -S -D -H -G mita mita 2>/dev/null || true
+        fi
     fi
     mkdir -p "$(dirname "$m_cfg_file")" /var/lib/mita /var/run/mita 2>/dev/null || true
     chown -R mita:mita "$(dirname "$m_cfg_file")" /var/lib/mita /var/run/mita 2>/dev/null || true

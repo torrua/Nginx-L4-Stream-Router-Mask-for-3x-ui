@@ -372,7 +372,11 @@ EOF_HELP
     if [ -z "$PYTHON_CMD" ]; then
         if [ "$DRY_RUN" -eq 0 ]; then
             log "Установка python3..."
-            apt-get update -q && apt-get install -y python3 python3-bcrypt -q 2>/dev/null || apt-get install -y python3 -q || die "Не удалось установить python3."
+            if command -v apk >/dev/null 2>&1; then
+                apk add --no-cache python3 py3-bcrypt 2>/dev/null || apk add --no-cache python3 || die "Не удалось установить python3."
+            else
+                apt-get update -q && apt-get install -y python3 python3-bcrypt -q 2>/dev/null || apt-get install -y python3 -q || die "Не удалось установить python3."
+            fi
             PYTHON_CMD="python3"
         else
             die "Работоспособный Python 3 не найден в системе. Необходим для анализа базы SQLite."
@@ -696,18 +700,17 @@ EOF_CLEAN_JSON
                     fi
                 fi
             fi
-            [ -n "$LATEST_TAG" ] || LATEST_TAG="v26.10.21"
+            [ -n "$LATEST_TAG" ] || LATEST_TAG="v26.12.22"
             CLEAN_LATEST="${LATEST_TAG#v}"
 
             if [ -z "$CURRENT_VER" ] || [ "$CURRENT_VER" != "$CLEAN_LATEST" ]; then
                 log "Обновление ядра Xray до последней версии ($CURRENT_VER -> $LATEST_TAG)..."
-                TMP_XRAY_DIR="/tmp/xray_update_$$"
-                mkdir -p "$TMP_XRAY_DIR"
+                TMP_XRAY_DIR="$(mktemp -d /tmp/xray_update.XXXXXX)"
                 XRAY_ZIP="$TMP_XRAY_DIR/xray.zip"
                 
                 DL_URL="https://github.com/XTLS/Xray-core/releases/download/${LATEST_TAG}/Xray-linux-${XRAY_ARCH}.zip"
                 if curl -fsSL --connect-timeout 15 "$DL_URL" -o "$XRAY_ZIP" 2>/dev/null; then
-                    python3 -c "import zipfile; zipfile.ZipFile('$XRAY_ZIP').extractall('$TMP_XRAY_DIR')" 2>/dev/null || true
+                    python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$XRAY_ZIP" "$TMP_XRAY_DIR" 2>/dev/null || true
                     if [ -f "$TMP_XRAY_DIR/xray" ]; then
                         chmod +x "$TMP_XRAY_DIR/xray"
                         if "$TMP_XRAY_DIR/xray" -version >/dev/null 2>&1; then
@@ -763,7 +766,7 @@ EOF_CLEAN_JSON
             fi
 
             if nginx -t >/dev/null 2>&1; then
-                systemctl reload nginx 2>/dev/null && ok "Nginx успешно применил конфигурацию (Zero Downtime reload)." || true
+                svc_reload nginx 2>/dev/null && ok "Nginx успешно применил конфигурацию (Zero Downtime reload)." || true
             fi
         fi
     fi

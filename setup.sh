@@ -376,8 +376,8 @@ acquire_stack_lock() {
         # Check if holder PID is dead (stale lock recovery)
         if [ -n "$holder_pid" ] && ! kill -0 "$holder_pid" 2>/dev/null; then
             if command -v flock >/dev/null 2>&1; then
-                echo "$$" > "$lock_path" 2>/dev/null || true
                 if flock -n "$VPN_STACK_LOCK_FD" 2>/dev/null; then
+                    echo "$$" > "$lock_path" 2>/dev/null || true
                     export VPN_STACK_LOCK_HELD_BY="$$"
                     export VPN_STACK_LOCK_ACTIVE_PATH="$lock_path"
                     _setup_lock_traps
@@ -547,18 +547,18 @@ FALLBACK = {
         'aarch64': ('https://github.com/erebe/wstunnel/releases/download/v11.1.0/wstunnel_11.1.0_linux_arm64.tar.gz', '148895f957a68be39e2b65d28c5f2065b9c58c4a0cfd48c560b2b3267f398464', 26214400, '11.1.0')
     },
     'sing-box': {
-        'x86_64': ('https://github.com/SagerNet/sing-box/releases/download/v1.14.4/sing-box-1.14.4-linux-amd64.tar.gz', '699a1b510aa4396b2176d32d1181920399ebf1e267835da6f3b598d0f7c24968', 52428800, '1.14.4'),
-        'aarch64': ('https://github.com/SagerNet/sing-box/releases/download/v1.14.4/sing-box-1.14.4-linux-arm64.tar.gz', '436441f76ee2f7fe21b5b2d426d3cb261a480455a704865789ad533e4273ec26', 52428800, '1.14.4')
+        'x86_64': ('https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-linux-amd64.tar.gz', '4ee312005becc6cdb9315508f42238d2908eac62cde895d2000aa278ec7feeec', 52428800, '1.14.11'),
+        'aarch64': ('https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-linux-arm64.tar.gz', 'ec4d676f4f92b6f75065eb9b8e5ea9a3f4181d0624ba1517b5bebd4409bf4182', 52428800, '1.14.11')
     },
     'zapret': {
         'all': ('https://github.com/bol-van/zapret/releases/download/v72.13/zapret-v72.13.tar.gz', '25c74e6c5f48963fa244c2955e76694a07c39447245a0457e2efdc74b3317e68', 20971520, '72.13')
     },
     'AdGuardHome': {
-        'x86_64': ('https://github.com/AdguardTeam/AdGuardHome/releases/download/v0.107.79/AdGuardHome_linux_amd64.tar.gz', 'c48f4a43000665484c5ec28177de11a004759b620dae8f77b2aabefc9ef3687f', 41943040, '0.107.79'),
-        'aarch64': ('https://github.com/AdguardTeam/AdGuardHome/releases/download/v0.107.79/AdGuardHome_linux_arm64.tar.gz', '3f7893c18e8aaadc456d0452839190561c306ca95175a2254958be80a769c1ae', 41943040, '0.107.79')
+        'x86_64': ('https://github.com/AdguardTeam/AdGuardHome/releases/download/v1.0.3/AdGuardHome_linux_amd64.tar.gz', 'a0c599480f511178abec1fe1c05a7a7656a9772611618f1968243bd62ccabd2e', 41943040, '1.0.3'),
+        'aarch64': ('https://github.com/AdguardTeam/AdGuardHome/releases/download/v1.0.3/AdGuardHome_linux_arm64.tar.gz', '87ccc0d235f4d6b1746ca173d4df9e6badda0a03ff91c499c4bf6d2df78cee45', 41943040, '1.0.3')
     },
     'acme.sh': {
-        'all': ('https://github.com/acmesh-official/acme.sh/archive/refs/tags/3.1.6.tar.gz', '0d3f9000ac44a6331314742a88c475f79134e24fc991997883652adc59efc486', 2097152, '3.1.6')
+        'all': ('https://github.com/acmesh-official/acme.sh/archive/refs/tags/3.1.8.tar.gz', '86aaff8ad8b4fd1c93a3fd376d2f7a90640d904fd84ccb28fdb60bdd72a1a3a7', 2097152, '3.1.8')
     }
 }
 
@@ -1990,8 +1990,9 @@ generate_urlsafe_token() {
         token="$(tr -dc 'a-zA-Z0-9' < /dev/urandom 2>/dev/null | head -c "$nbytes" || true)"
     fi
     if [ -z "$token" ]; then
-        token="$(generate_secret_token 2>/dev/null | head -c "$nbytes")"
+        token="$(generate_secret_token 2>/dev/null | head -c "$nbytes" || true)"
     fi
+    [ -n "$token" ] || return 1
     printf '%s' "$token"
 }
 
@@ -1999,14 +2000,15 @@ generate_base64_token() {
     local nbytes="${1:-32}"
     local token=""
     if command -v openssl >/dev/null 2>&1; then
-        token="$(openssl rand -base64 "$nbytes" 2>/dev/null || true)"
+        token="$(openssl rand -base64 "$nbytes" 2>/dev/null | tr -d '\r\n' || true)"
     fi
     if [ -z "$token" ] && command -v python3 >/dev/null 2>&1; then
-        token="$(python3 -c "import secrets, base64, sys; print(base64.b64encode(secrets.token_bytes(int(sys.argv[1]))).decode())" "$nbytes" 2>/dev/null || true)"
+        token="$(python3 -c "import secrets, base64, sys; print(base64.b64encode(secrets.token_bytes(int(sys.argv[1]))).decode())" "$nbytes" 2>/dev/null | tr -d '\r\n' || true)"
     fi
     if [ -z "$token" ] && [ -r /dev/urandom ]; then
-        token="$(head -c "$nbytes" /dev/urandom 2>/dev/null | base64 2>/dev/null | tr -d '\n' || true)"
+        token="$(head -c "$nbytes" /dev/urandom 2>/dev/null | base64 2>/dev/null | tr -d '\r\n' || true)"
     fi
+    [ -n "$token" ] || return 1
     printf '%s' "$token"
 }
 
@@ -2079,7 +2081,7 @@ load_config_data_safe() {
             # Security check: forbid overwriting critical system environment variables
             local upper_key="${key^^}"
             case "$upper_key" in
-                PATH|LD_PRELOAD|LD_LIBRARY_PATH|LD_AUDIT|IFS|SHELL|EUID|UID|PPID|BASH_ENV|ENV|CDPATH|PYTHONPATH|PYTHONHOME|PROMPT_COMMAND|BASH_OPTS|SHELLOPTS|GLOBIGNORE|BASH_XTRACEFD)
+                PATH|LD_PRELOAD|LD_LIBRARY_PATH|LD_AUDIT|IFS|SHELL|EUID|UID|PPID|BASH_ENV|ENV|CDPATH|PYTHONPATH|PYTHONHOME|PROMPT_COMMAND|BASHOPTS|BASH_OPTS|SHELLOPTS|GLOBIGNORE|BASH_XTRACEFD)
                     echo "[ERROR] Security violation in $env_file line $line_no: overwriting critical system variable '$key' is forbidden!" >&2
                     return 1
                     ;;
@@ -2420,7 +2422,7 @@ ensure_diag_path() {
     fi
     DIAG_PATH="/${path}/"
     if [ -z "${DIAG_TOKEN:-}" ]; then
-        DIAG_TOKEN="$(head /dev/urandom 2>/dev/null | tr -dc a-z0-9 | head -c 16 || echo "tok${RANDOM}")"
+        DIAG_TOKEN="$(generate_secret_token | cut -c1-16)" || return 1
     fi
 }
 
@@ -2436,7 +2438,7 @@ rotate_secret_paths() {
     WSTUNNEL_PREFIX="/ws-${ws_token}/"
     AGH_CLIENT_ID="client-${client_token}"
     DIAG_PATH="/diag-${diag_token}/"
-    DIAG_TOKEN="$(head /dev/urandom 2>/dev/null | tr -dc a-z0-9 | head -c 16 || echo "tok${RANDOM}")"
+    DIAG_TOKEN="$(generate_secret_token | cut -c1-16)" || return 1
     AUTO_SETUP_3XUI=y
     LAST_COMPLETED_STEP=0
     RESUME_STEP=1
@@ -2641,13 +2643,13 @@ reconstruct_arrays_from_vars() {
     MASQUE_PORT="${MASQUE_PORT:-8449}"
     MASQUE_USER="${MASQUE_USER:-client}"
     if [ "$ENABLE_MASQUE" -eq 1 ] && [ -z "${MASQUE_PASSWORD:-}" ]; then
-        MASQUE_PASSWORD="$(head /dev/urandom 2>/dev/null | tr -dc A-Za-z0-9 | head -c 16 || echo "masque${RANDOM}")"
+        MASQUE_PASSWORD="$(generate_urlsafe_token 12)" || return 1
     fi
     _v="${ENABLE_SHADOWTLS:-n}"; if is_true "$_v"; then ENABLE_SHADOWTLS=1; else ENABLE_SHADOWTLS=0; fi
     SHADOWTLS_PORT="${SHADOWTLS_PORT:-8543}"
     SHADOWTLS_SNI="${SHADOWTLS_SNI:-gateway.icloud.com}"
     if [ "$ENABLE_SHADOWTLS" -eq 1 ] && [ -z "${SHADOWTLS_PASSWORD:-}" ]; then
-        SHADOWTLS_PASSWORD="$(head /dev/urandom 2>/dev/null | tr -dc A-Za-z0-9 | head -c 16 || echo "stls${RANDOM}")"
+        SHADOWTLS_PASSWORD="$(generate_urlsafe_token 12)" || return 1
     fi
     if [ "$ENABLE_SHADOWTLS" -eq 1 ] && [ "${ENABLE_WEB_STACK:-1}" -eq 1 ]; then
         ENABLE_SS2022=1
@@ -2670,7 +2672,7 @@ reconstruct_arrays_from_vars() {
     fi
     NAIVE_USER="${NAIVE_USER:-user}"
     if [ "$ENABLE_NAIVE" -eq 1 ] && [ -z "${NAIVE_PASS:-}" ]; then
-        NAIVE_PASS="$(head /dev/urandom 2>/dev/null | tr -dc A-Za-z0-9 | head -c 16 || echo "naive${RANDOM}")"
+        NAIVE_PASS="$(generate_urlsafe_token 12)" || return 1
     fi
     _v="${ENABLE_DNSTT:-n}"; if is_true "$_v"; then ENABLE_DNSTT=1; else ENABLE_DNSTT=0; fi
     DNSTT_PORT="${DNSTT_PORT:-53053}"
@@ -2691,7 +2693,7 @@ reconstruct_arrays_from_vars() {
     ensure_wstunnel_prefix || return 1
     WSTUNNEL_PORT="${WSTUNNEL_PORT:-8080}"
     if [ "$ENABLE_WSTUNNEL" -eq 1 ] && [ -z "${WSTUNNEL_SECRET:-}" ]; then
-        WSTUNNEL_SECRET="$(head /dev/urandom 2>/dev/null | tr -dc A-Za-z0-9 | head -c 16 || echo "wst${RANDOM}")"
+        WSTUNNEL_SECRET="$(generate_urlsafe_token 12)" || return 1
     fi
     _v="${ENABLE_MIERU:-n}"; if is_true "$_v"; then ENABLE_MIERU=1; else ENABLE_MIERU=0; fi
     MIERU_PORT_MODE="${MIERU_PORT_MODE:-single}"
@@ -2707,11 +2709,11 @@ reconstruct_arrays_from_vars() {
     esac
     MIERU_TRANSPORT="${MIERU_TRANSPORT:-BOTH}"
     if [ "$ENABLE_MIERU" -eq 1 ] && [ -z "${MIERU_USER:-}" ]; then
-        MIERU_USER="user-$(head /dev/urandom 2>/dev/null | tr -dc a-z0-9 | head -c 8 || echo "mieru${RANDOM}")"
+        MIERU_USER="user-$(generate_secret_token | cut -c1-8)" || return 1
     fi
     MIERU_USER="${MIERU_USER:-}"
     if [ "$ENABLE_MIERU" -eq 1 ] && [ -z "${MIERU_PASS:-}" ]; then
-        MIERU_PASS="$(head /dev/urandom 2>/dev/null | tr -dc A-Za-z0-9 | head -c 16 || echo "mieru${RANDOM}")"
+        MIERU_PASS="$(generate_urlsafe_token 12)" || return 1
     fi
     MIERU_PASS="${MIERU_PASS:-}"
     MIERU_MTU="${MIERU_MTU:-1400}"
@@ -2854,7 +2856,7 @@ save_session_state() {
     _save_xhttp_path="${_save_xhttp_path#/}"
     _save_xhttp_path="${_save_xhttp_path%/}"
     if [ -z "$_save_xhttp_path" ] || [ "$_save_xhttp_path" = "Stream-One-Path" ] || [[ "$_save_xhttp_path" == vless-* ]]; then
-        _save_xhttp_path="$(head /dev/urandom 2>/dev/null | tr -dc a-z0-9 | head -c 8 || echo "xh${RANDOM}")"
+        _save_xhttp_path="$(generate_secret_token | cut -c1-8)" || return 1
     fi
 
     if [ -n "${SERVER_PREFIX:-}" ] && [ "${SERVER_PREFIX,,}" = "auto" ]; then
@@ -3852,10 +3854,10 @@ parse_manifest_field() {
         val="$(jq -r ".${field} // empty" "$manifest" 2>/dev/null || true)"
     fi
     if [ -z "$val" ] && python3 -c "import sys" >/dev/null 2>&1; then
-        val="$(python3 -c "import json, sys; d=json.load(open('$manifest')); print(d.get('$field', ''))" 2>/dev/null || true)"
+        val="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get(sys.argv[2], ""))' "$manifest" "$field" 2>/dev/null || true)"
     fi
     if [ -z "$val" ] && python -c "import sys" >/dev/null 2>&1; then
-        val="$(python -c "import json, sys; d=json.load(open('$manifest')); print(d.get('$field', ''))" 2>/dev/null || true)"
+        val="$(python -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get(sys.argv[2], ""))' "$manifest" "$field" 2>/dev/null || true)"
     fi
     if [ -z "$val" ]; then
         val="$(grep "\"$field\":" "$manifest" 2>/dev/null | head -n1 | sed -E 's/.*:[[:space:]]*"?([^",]+)"?.*/\1/' || true)"
@@ -4120,7 +4122,13 @@ run_uninstall() {
         while iptables -D INPUT -p tcp --dport 443 -j ACCEPT 2>/dev/null; do :; done
         while iptables -t mangle -D FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null; do :; done
         while iptables -t mangle -D POSTROUTING -p tcp -m connbytes --connbytes 1:6 --connbytes-mode packets --connbytes-dir original -m mark ! --mark 0x40000000/0x40000000 -j NFQUEUE --queue-num 200 --queue-bypass 2>/dev/null; do :; done
-        while iptables -t nat -S PREROUTING 2>/dev/null | grep -E 'REDIRECT (--to-ports|-to-destination)' | grep -v 'DOCKER' | head -n1 | sed 's/^-A/-D/' | xargs -r -L1 iptables -t nat 2>/dev/null; do :; done
+        while true; do
+            local _nat_rule
+            _nat_rule="$(iptables -t nat -S PREROUTING 2>/dev/null | grep -E 'REDIRECT (--to-ports|-to-destination)' | grep -v 'DOCKER' | head -n1 | sed 's/^-A/-D/' || true)"
+            [ -n "$_nat_rule" ] || break
+            # shellcheck disable=SC2086
+            iptables -t nat $_nat_rule 2>/dev/null || break
+        done
     fi
     if command -v ip6tables >/dev/null 2>&1; then
         while ip6tables -D INPUT -p tcp --dport 80 -j ACCEPT 2>/dev/null; do :; done
@@ -7749,7 +7757,7 @@ apply_ssh_configuration() {
 
     # 2. Обновляем базовый /etc/ssh/sshd_config с гарантией директивы Include
     if [ -f /etc/ssh/sshd_config ]; then
-        sed -i -E "s/^[#\s]*Port [0-9]+/Port ${target_port}/" /etc/ssh/sshd_config 2>/dev/null || true
+        sed -i -E "s/^[[:space:]]*Port[[:space:]]+[0-9]+/Port ${target_port}/" /etc/ssh/sshd_config 2>/dev/null || true
         if ! grep -q "^Include /etc/ssh/sshd_config.d/\*\.conf" /etc/ssh/sshd_config 2>/dev/null; then
             sed -i '1i Include /etc/ssh/sshd_config.d/*.conf' /etc/ssh/sshd_config 2>/dev/null || true
         fi
@@ -7892,9 +7900,9 @@ while true; do
             ufw delete allow "${ACTIVE_PORT}/tcp" >/dev/null 2>&1 || true
         fi
 
-        # 3. Обновляем Fail2ban
-        if [ -f /etc/fail2ban/jail.local ]; then
-            sed -i "s/port = .*/port = ${TARGET_PORT}/" /etc/fail2ban/jail.local 2>/dev/null || true
+        # 3. Обновляем Fail2ban (строго секцию sshd)
+        if [ -f /etc/fail2ban/jail.d/90-ssh-shield.local ]; then
+            sed -i -E "s/^[[:space:]]*port[[:space:]]*=.*/port = ${TARGET_PORT}/" /etc/fail2ban/jail.d/90-ssh-shield.local 2>/dev/null || true
             if command -v rc-service >/dev/null 2>&1; then
                 rc-service fail2ban reload 2>/dev/null || rc-service fail2ban restart 2>/dev/null || true
             else
@@ -7977,7 +7985,7 @@ finalize_ssh_transition() {
 
     # 2. Обновляем базовый /etc/ssh/sshd_config
     if [ -f /etc/ssh/sshd_config ]; then
-        sed -i -E "s/^[#\s]*Port [0-9]+/Port ${target_port}/" /etc/ssh/sshd_config 2>/dev/null || true
+        sed -i -E "s/^[[:space:]]*Port[[:space:]]+[0-9]+/Port ${target_port}/" /etc/ssh/sshd_config 2>/dev/null || true
     fi
 
     # 3. Валидация и перезагрузка sshd
@@ -7991,9 +7999,9 @@ finalize_ssh_transition() {
         ufw delete allow "${active_port}/tcp" >/dev/null 2>&1 || true
     fi
 
-    # 5. Обновляем Fail2ban
-    if [ -f /etc/fail2ban/jail.local ]; then
-        sed -i "s/port = .*/port = ${target_port}/" /etc/fail2ban/jail.local 2>/dev/null || true
+    # 5. Обновляем Fail2ban (строго секцию sshd)
+    if [ -f /etc/fail2ban/jail.d/90-ssh-shield.local ]; then
+        sed -i -E "s/^[[:space:]]*port[[:space:]]*=.*/port = ${target_port}/" /etc/fail2ban/jail.d/90-ssh-shield.local 2>/dev/null || true
         svc_reload fail2ban 2>/dev/null || svc_restart fail2ban 2>/dev/null || true
     fi
 
@@ -8117,11 +8125,10 @@ apply_fail2ban_configuration() {
 
     # Проверка фактических слушающих портов SSH
     if command -v sshd >/dev/null 2>&1; then
-        local detected_p
-        detected_p=$(sshd -T 2>/dev/null | awk '/^port / {print $2}' || true)
-        if [ -n "$detected_p" ] && [[ ! " ${ports_set[*]} " =~ " ${detected_p} " ]]; then
-            ports_set+=("$detected_p")
-        fi
+        local _dp
+        while IFS= read -r _dp; do
+            [ -n "$_dp" ] && [[ ! " ${ports_set[*]} " =~ " ${_dp} " ]] && ports_set+=("$_dp")
+        done < <(sshd -T 2>/dev/null | awk '/^port / {print $2}' || true)
     fi
 
     local port_str
@@ -9908,6 +9915,7 @@ def run_mtr(target_ip: str, count: int) -> dict:
                 "--",
                 target_ip,
             ]
+            proc2 = None
             try:
                 proc2 = subprocess.Popen(
                     fallback_cmd,
@@ -9922,8 +9930,20 @@ def run_mtr(target_ip: str, count: int) -> dict:
                 f_stdout, f_stderr = proc2.communicate(timeout=MTR_TIMEOUT)
                 if proc2.returncode == 0:
                     return {"success": True, "output": f_stdout or "", "error": ""}
+            except subprocess.TimeoutExpired:
+                if proc2:
+                    try:
+                        proc2.kill()
+                        proc2.communicate()
+                    except Exception:
+                        pass
+                return {"success": False, "error": "mtr fallback execution timed out", "output": ""}
             except Exception:
                 pass
+            finally:
+                if proc2:
+                    with _subproc_lock:
+                        _active_subprocesses.discard(proc2)
             return {"success": False, "error": f"mtr failed ({proc.returncode}): {stderr[:400]}", "output": stdout or ""}
 
         formatted_table = format_mtr_json(stdout, target_ip, count)
@@ -10043,21 +10063,35 @@ class DiagnosticsHandler(BaseHTTPRequestHandler):
             if "chunked" in te:
                 received = 0
                 max_bytes = 128 * 1024 * 1024
+                buf_size = 512 * 1024
                 try:
                     while received < max_bytes:
                         line = self.rfile.readline(64)
                         if not line:
                             break
                         chunk_sz = int(line.strip().split(b";")[0] or b"0", 16)
+                        if chunk_sz < 0:
+                            self._send_json(400, {"error": "Invalid chunk size"})
+                            return
                         if chunk_sz == 0:
                             self.rfile.read(2)
                             break
-                        to_read = min(chunk_sz, max_bytes - received)
-                        self.rfile.read(to_read)
-                        received += to_read
-                        if to_read < chunk_sz:
-                            self.rfile.read(chunk_sz - to_read)
+                        rem = chunk_sz
+                        while rem > 0 and received < max_bytes:
+                            step = min(buf_size, rem, max_bytes - received)
+                            data = self.rfile.read(step)
+                            if not data:
+                                rem = 0
+                                break
+                            received += len(data)
+                            rem -= len(data)
+                        if rem > 0:
+                            self._send_json(413, {"error": "Payload too large"})
+                            return
                         self.rfile.read(2)
+                except ValueError:
+                    self._send_json(400, {"error": "Malformed chunk header"})
+                    return
                 except Exception:
                     pass
             else:
@@ -10079,14 +10113,14 @@ class DiagnosticsHandler(BaseHTTPRequestHandler):
         # MTR Traceroute endpoint with concurrency and rate limits (T20)
         if path in ("/api/mtr", "/mtr") or path.endswith("/api/mtr"):
             raw_ip = self._client_ip()
-            if not rate_check(raw_ip):
-                self._send_json(429, {"error": "Rate limit exceeded. Please wait 60 seconds before running MTR again."})
-                return
-
             try:
                 target_ip = validate_ip(raw_ip)
             except ValueError as e:
                 self._send_json(400, {"error": str(e)})
+                return
+
+            if not rate_check(target_ip):
+                self._send_json(429, {"error": "Rate limit exceeded. Please wait 60 seconds before running MTR again."})
                 return
 
             with _active_lock:
@@ -10187,8 +10221,7 @@ def main():
                 log.warning("Could not unlink existing socket %s: %s", sock_path, e)
         server = UnixThreadingHTTPServer(sock_path, DiagnosticsHandler)
         try:
-            # Grant rw access to reverse proxy (nginx / www-data)
-            os.chmod(sock_path, 0o666)
+            # Grant rw access only to owner and reverse proxy group (nginx / www-data)
             import grp
             for grp_name in ("nginx", "www-data"):
                 try:
@@ -10197,6 +10230,7 @@ def main():
                     break
                 except (KeyError, PermissionError):
                     continue
+            os.chmod(sock_path, 0o660)
         except Exception as e:
             log.warning("Could not set socket permissions/ownership: %s", e)
         log.info("Diagnostics backend listening on Unix socket %s", sock_path)
@@ -11001,6 +11035,8 @@ setup_amneziawg_controller() {
 #   - AmneziaWG Installer by @bivlked: https://github.com/bivlked/amneziawg-installer
 #   - Official AmneziaWG protocol specifications (v3.1 / v2.0)
 # ==============================================================================
+
+from __future__ import annotations
 
 import sys
 import os
@@ -12072,7 +12108,7 @@ def add_client(
         table = load_clients_table()
         for item in table:
             if item.get("userData", {}).get("clientName") == client_name:
-                remove_client(client_name)
+                _remove_client_unlocked(client_name)
                 break
 
         client_ip = find_next_ip()
@@ -12247,59 +12283,62 @@ def add_client(
             "conf_content": conf_content if shred_privkey else None
         }
 
+def _remove_client_unlocked(client_name):
+    table = load_clients_table()
+    pubkey = None
+    canonical_name = None
+    new_table = []
+    for item in table:
+        c_name = item.get("userData", {}).get("clientName")
+        c_id = item.get("clientId")
+        if c_name == client_name or c_id == client_name:
+            pubkey = c_id
+            canonical_name = c_name
+        else:
+            new_table.append(item)
+
+    conf_text = read_backend_file(get_conf_path())
+    if not pubkey and conf_text:
+        m = re.search(r'# client:\s*' + re.escape(client_name) + r'\s*\n\[Peer\]\s*\nPublicKey\s*=\s*([^\s\n]+)', conf_text)
+        if m:
+            pubkey = m.group(1).strip()
+            canonical_name = client_name
+        elif is_valid_pubkey(client_name):
+            pubkey = client_name
+
+    if not canonical_name and is_valid_client_name(client_name):
+        canonical_name = client_name
+
+    save_clients_table(new_table)
+
+    if pubkey:
+        if EXEC_MODE == "container" and CONTAINER:
+            run_cmd(f"docker exec {CONTAINER} awg set awg0 peer {pubkey} remove 2>/dev/null || true")
+        else:
+            run_cmd(f"awg set awg0 peer {pubkey} remove 2>/dev/null || true")
+
+        if conf_text and pubkey in conf_text:
+            pattern = r'(?m)(?:# client:[^\n]*\n)?\[Peer\]\s*\nPublicKey\s*=\s*' + re.escape(pubkey) + r'[\s\S]*?(?=\n(?:# client:|\[Peer\]|$))'
+            content = re.sub(pattern, '', conf_text).strip() + "\n"
+            write_backend_file(get_conf_path(), content)
+
+    if canonical_name and is_valid_client_name(canonical_name):
+        for ext in (".conf", ".vpnuri", ".png", ".vpnuri.png", ".conf.png"):
+            f = (AWG_DIR / f"{canonical_name}{ext}").resolve()
+            try:
+                if f.is_relative_to(AWG_DIR.resolve()) and f.exists() and not f.is_symlink():
+                    f.unlink()
+            except Exception:
+                pass
+
+    return {"ok": True, "mode": EXEC_MODE, "status": "removed", "client": client_name}
+
 def remove_client(client_name):
     if not is_valid_identifier(client_name):
         return {"ok": False, "error": f"Invalid client identifier: '{client_name}'."}
 
     with file_lock("awg_config"):
-        table = load_clients_table()
-        pubkey = None
-        canonical_name = None
-        new_table = []
-        for item in table:
-            c_name = item.get("userData", {}).get("clientName")
-            c_id = item.get("clientId")
-            if c_name == client_name or c_id == client_name:
-                pubkey = c_id
-                canonical_name = c_name
-            else:
-                new_table.append(item)
-
-        conf_text = read_backend_file(get_conf_path())
-        if not pubkey and conf_text:
-            m = re.search(r'# client:\s*' + re.escape(client_name) + r'\s*\n\[Peer\]\s*\nPublicKey\s*=\s*([^\s\n]+)', conf_text)
-            if m:
-                pubkey = m.group(1).strip()
-                canonical_name = client_name
-            elif is_valid_pubkey(client_name):
-                pubkey = client_name
-
-        if not canonical_name and is_valid_client_name(client_name):
-            canonical_name = client_name
-
-        save_clients_table(new_table)
-
-        if pubkey:
-            if EXEC_MODE == "container" and CONTAINER:
-                run_cmd(f"docker exec {CONTAINER} awg set awg0 peer {pubkey} remove 2>/dev/null || true")
-            else:
-                run_cmd(f"awg set awg0 peer {pubkey} remove 2>/dev/null || true")
-
-            if conf_text and pubkey in conf_text:
-                pattern = r'(?m)(?:# client:[^\n]*\n)?\[Peer\]\s*\nPublicKey\s*=\s*' + re.escape(pubkey) + r'[\s\S]*?(?=\n(?:# client:|\[Peer\]|$))'
-                content = re.sub(pattern, '', conf_text).strip() + "\n"
-                write_backend_file(get_conf_path(), content)
-
-        if canonical_name and is_valid_client_name(canonical_name):
-            for ext in (".conf", ".vpnuri", ".png", ".vpnuri.png", ".conf.png"):
-                f = (AWG_DIR / f"{canonical_name}{ext}").resolve()
-                try:
-                    if f.is_relative_to(AWG_DIR.resolve()) and f.exists() and not f.is_symlink():
-                        f.unlink()
-                except Exception:
-                    pass
-
-        return {"ok": True, "mode": EXEC_MODE, "status": "removed", "client": client_name}
+        return _remove_client_unlocked(client_name)
 
 def block_client(client_name, reason="suspended"):
     if not is_valid_identifier(client_name):
@@ -12477,7 +12516,17 @@ def generate_single_qr(content: str, png_dest: Path | None = None) -> tuple[str,
 
     png_str = None
     if png_dest:
-        run_cmd(f"qrencode -s 6 -l M -o '{png_dest}' 2>/dev/null || true", input_data=content)
+        try:
+            subprocess.run(
+                ["qrencode", "-s", "6", "-l", "M", "-o", str(png_dest)],
+                input=content,
+                text=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+        except Exception:
+            pass
         if safe_exists(png_dest):
             png_str = str(png_dest)
 
@@ -12492,6 +12541,8 @@ def generate_single_qr(content: str, png_dest: Path | None = None) -> tuple[str,
 
 def show_qr(client_name: str, target_format: str = "all"):
     """Outputs QR code for client .vpnuri or .conf in dual formats (AmneziaWG .conf & AmneziaVPN vpn://)."""
+    if not is_valid_client_name(client_name):
+        return {"ok": False, "error": f"Invalid client name: '{client_name}'."}
     uri_file = AWG_DIR / f"{client_name}.vpnuri"
     conf_file = AWG_DIR / f"{client_name}.conf"
 
@@ -12521,7 +12572,17 @@ def show_qr(client_name: str, target_format: str = "all"):
     # Legacy PNG: if vpnuri exists, use it, else conf
     primary_content = vpnuri_content or conf_content
     if primary_content and shutil.which("qrencode"):
-        run_cmd(f"qrencode -s 6 -l M -o '{legacy_png_path}' 2>/dev/null || true", input_data=primary_content)
+        try:
+            subprocess.run(
+                ["qrencode", "-s", "6", "-l", "M", "-o", str(legacy_png_path)],
+                input=primary_content,
+                text=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+        except Exception:
+            pass
 
     # Assemble display ascii output based on requested format
     combined_ascii = ""
@@ -13109,16 +13170,25 @@ EOF_AWG_CRYPTO
     fi
     local awg_host="${AWG_SERVER_HOST:-${SERVER_PUBLIC_HOST:-}}"
 
+    _awg_sq() {
+        printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+    }
+    local q_awg_host q_awg_port q_sub_title q_server_prefix
+    q_awg_host="$(_awg_sq "${awg_host}")"
+    q_awg_port="$(_awg_sq "${awg_port}")"
+    q_sub_title="$(_awg_sq "${SUB_TITLE:-}")"
+    q_server_prefix="$(_awg_sq "${SERVER_PREFIX:-}")"
+
     # Запись скрипта-лаунчера
     cat << EOF_AWG_SH > "$awg_dir/manage-clients.sh"
 #!/bin/sh
 set -eu
 AWG_DIR="\${AWG_DIR:-/root/awg}"
 PYTHON_BIN="\$(command -v python3 2>/dev/null || echo /usr/bin/python3)"
-[ -n "${awg_host}" ] && export SERVER_PUBLIC_HOST="\${SERVER_PUBLIC_HOST:-${awg_host}}"
-[ -n "${awg_port}" ] && export SERVER_PORT="\${SERVER_PORT:-${awg_port}}"
-[ -n "${SUB_TITLE:-}" ] && export SUB_TITLE="\${SUB_TITLE:-${SUB_TITLE:-}}"
-[ -n "${SERVER_PREFIX:-}" ] && export SERVER_PREFIX="\${SERVER_PREFIX:-${SERVER_PREFIX:-}}"
+[ -n ${q_awg_host} ] && [ -z "\${SERVER_PUBLIC_HOST:-}" ] && export SERVER_PUBLIC_HOST=${q_awg_host}
+[ -n ${q_awg_port} ] && [ -z "\${SERVER_PORT:-}" ] && export SERVER_PORT=${q_awg_port}
+[ -n ${q_sub_title} ] && [ -z "\${SUB_TITLE:-}" ] && export SUB_TITLE=${q_sub_title}
+[ -n ${q_server_prefix} ] && [ -z "\${SERVER_PREFIX:-}" ] && export SERVER_PREFIX=${q_server_prefix}
 
 # Прямой запуск при наличии скомпилированного бинарника (Point 6)
 if [ -x "\$AWG_DIR/awg-mgr" ] && [ ! -L "\$AWG_DIR/awg-mgr" ]; then
@@ -14406,9 +14476,9 @@ with open(key_file, 'w') as kf:
 with open(pub_file, 'w') as pf:
     pf.write(pub_hex + '\n')
 EOF_DNSTT_KEY
-            if [ ! -f /etc/dnstt/server.key ] || [ ! -f /etc/dnstt/server.pub ]; then
-                head /dev/urandom 2>/dev/null | tr -dc 0-9a-f | head -c 64 > /etc/dnstt/server.key 2>/dev/null || echo "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" > /etc/dnstt/server.key
-                head /dev/urandom 2>/dev/null | tr -dc 0-9a-f | head -c 64 > /etc/dnstt/server.pub 2>/dev/null || echo "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210" > /etc/dnstt/server.pub
+            if [ ! -s /etc/dnstt/server.key ] || [ ! -s /etc/dnstt/server.pub ]; then
+                err "Не удалось сгенерировать валидную пару ключей Curve25519 для DNSTT."
+                return 1
             fi
         fi
         chmod 600 /etc/dnstt/server.key /etc/dnstt/server.pub 2>/dev/null || true
@@ -14501,7 +14571,7 @@ setup_mieru_service() {
     fi
 
     if [ ! -x "$mita_bin" ]; then
-        local mita_ver="3.39.0"
+        local mita_ver="3.41.0"
         local mita_tmp="/tmp/mita_${mita_ver}_$$"
         mkdir -p "$mita_tmp"
         local dl_url="https://github.com/enfein/mieru/releases/download/v${mita_ver}/mita_${mita_ver}_linux_${mita_arch}.tar.gz"
@@ -14533,7 +14603,12 @@ setup_mieru_service() {
     local m_compat_file="${MIERU_COMPAT_CONFIG_FILE:-/etc/mita_server_config.json}"
 
     if ! id -u mita >/dev/null 2>&1; then
-        useradd --system --no-create-home --user-group mita 2>/dev/null || true
+        if command -v useradd >/dev/null 2>&1; then
+            useradd --system --no-create-home --user-group mita 2>/dev/null || true
+        elif command -v adduser >/dev/null 2>&1; then
+            addgroup -S mita 2>/dev/null || true
+            adduser -S -D -H -G mita mita 2>/dev/null || true
+        fi
     fi
     mkdir -p "$(dirname "$m_cfg_file")" /var/lib/mita /var/run/mita 2>/dev/null || true
     chown -R mita:mita "$(dirname "$m_cfg_file")" /var/lib/mita /var/run/mita 2>/dev/null || true
@@ -15782,7 +15857,9 @@ EOF
             done
         else
             chmod 750 /etc/ssl/acme 2>/dev/null || true
-            chown -R root:www-data /etc/ssl/acme 2>/dev/null || true
+            local _ng_grp="www-data"
+            getent group www-data >/dev/null 2>&1 || _ng_grp="nginx"
+            chown -R "root:${_ng_grp}" /etc/ssl/acme 2>/dev/null || true
             for dom in "${ALL_DOMAINS[@]}"; do
                 if [ -d "/etc/ssl/acme/$dom" ]; then
                     chmod 750 "/etc/ssl/acme/$dom" 2>/dev/null || true
@@ -16561,19 +16638,19 @@ install_step_nginx_config() {
         if command -v ensure_panel_path >/dev/null 2>&1; then
             ensure_panel_path || true
         fi
-        [ -n "${PANEL_PATH:-}" ] || PANEL_PATH="/panel-$(head /dev/urandom 2>/dev/null | tr -dc a-z0-9 | head -c 8 || echo "p${RANDOM}")/"
+        [ -n "${PANEL_PATH:-}" ] || PANEL_PATH="/panel-$(generate_secret_token | cut -c1-8)/"
     fi
     if [ -z "${DIAG_PATH:-}" ]; then
         if command -v ensure_diag_path >/dev/null 2>&1; then
             ensure_diag_path || true
         fi
-        [ -n "${DIAG_PATH:-}" ] || DIAG_PATH="/diag-$(head /dev/urandom 2>/dev/null | tr -dc a-z0-9 | head -c 8 || echo "d${RANDOM}")/"
+        [ -n "${DIAG_PATH:-}" ] || DIAG_PATH="/diag-$(generate_secret_token | cut -c1-8)/"
     fi
     if [ -z "${DIAG_TOKEN:-}" ]; then
-        DIAG_TOKEN="$(head /dev/urandom 2>/dev/null | tr -dc a-z0-9 | head -c 16 || echo "tok${RANDOM}")"
+        DIAG_TOKEN="$(generate_secret_token | cut -c1-16)" || die "Не удалось сгенерировать DIAG_TOKEN."
     fi
     if [ -z "${SUB_PATH:-}" ]; then
-        SUB_PATH="/sub-$(head /dev/urandom 2>/dev/null | tr -dc a-z0-9 | head -c 8 || echo "sub${RANDOM}")/"
+        SUB_PATH="/sub-$(generate_secret_token | cut -c1-8)/"
     fi
     if [ -z "${SUB_JSON_PATH:-}" ]; then
         SUB_JSON_PATH="${SUB_PATH}json/"
@@ -16780,8 +16857,8 @@ ${wstunnel_badbot_bypass}        ~^1:[01]:/dns-query 0;
 
     map "\$cookie_diag_key:\$arg_token" \$diag_auth {
         default 0;
-        "~^${DIAG_TOKEN}:" 1;
-        "~:${DIAG_TOKEN}\$" 1;
+        ${DIAG_TOKEN:+"~^${DIAG_TOKEN}:" 1;}
+        ${DIAG_TOKEN:+"~:${DIAG_TOKEN}\$" 1;}
     }
 
     limit_req_zone \$binary_remote_addr zone=bot:1m rate=4r/s;
@@ -18099,7 +18176,7 @@ load_config_data_safe() {
             # Security check: forbid overwriting critical system environment variables
             local upper_key="${key^^}"
             case "$upper_key" in
-                PATH|LD_PRELOAD|LD_LIBRARY_PATH|LD_AUDIT|IFS|SHELL|EUID|UID|PPID|BASH_ENV|ENV|CDPATH|PYTHONPATH|PYTHONHOME|PROMPT_COMMAND|BASH_OPTS|SHELLOPTS|GLOBIGNORE|BASH_XTRACEFD)
+                PATH|LD_PRELOAD|LD_LIBRARY_PATH|LD_AUDIT|IFS|SHELL|EUID|UID|PPID|BASH_ENV|ENV|CDPATH|PYTHONPATH|PYTHONHOME|PROMPT_COMMAND|BASHOPTS|BASH_OPTS|SHELLOPTS|GLOBIGNORE|BASH_XTRACEFD)
                     echo "[ERROR] Security violation in $env_file line $line_no: overwriting critical system variable '$key' is forbidden!" >&2
                     return 1
                     ;;
@@ -18855,7 +18932,8 @@ backup_sqlite_db() {
 
     # 2. Secondary: sqlite3 CLI .backup command (atomic, WAL-safe)
     if [ "$backup_ok" -eq 0 ] && command -v sqlite3 >/dev/null 2>&1; then
-        if sqlite3 "$src" ".backup '$dst'" 2>/dev/null; then
+        local _esc_dst="${dst//\'/\'\'}"
+        if sqlite3 "$src" ".backup '${_esc_dst}'" 2>/dev/null; then
             if verify_sqlite_backup "$dst" "$py_cmd"; then
                 backup_ok=1
             fi
@@ -18924,6 +19002,21 @@ do_restore_rollback() {
         cp -a "$rollback_dir/mita_server_config.json" /etc/mita_server_config.json 2>/dev/null || rollback_failed=1
         chown mita:mita /etc/mita_server_config.json 2>/dev/null || true
     fi
+    if [ -f "$rollback_dir/AdGuardHome.yaml" ]; then
+        mkdir -p /opt/AdGuardHome 2>/dev/null || true
+        cp -a "$rollback_dir/AdGuardHome.yaml" /opt/AdGuardHome/AdGuardHome.yaml 2>/dev/null || rollback_failed=1
+    fi
+    for _rb_dir in sing-box shadowtls dnstt caddy wstunnel; do
+        if [ -d "$rollback_dir/etc_$_rb_dir" ]; then
+            mkdir -p "/etc/$_rb_dir" 2>/dev/null || true
+            cp -a "$rollback_dir/etc_$_rb_dir/." "/etc/$_rb_dir/" 2>/dev/null || rollback_failed=1
+        fi
+    done
+    [ -d "$rollback_dir/letsencrypt" ] && { mkdir -p /etc/letsencrypt 2>/dev/null || true; cp -a "$rollback_dir/letsencrypt/." /etc/letsencrypt/ 2>/dev/null || rollback_failed=1; }
+    [ -d "$rollback_dir/ssl_acme" ] && { mkdir -p /etc/ssl/acme 2>/dev/null || true; cp -a "$rollback_dir/ssl_acme/." /etc/ssl/acme/ 2>/dev/null || rollback_failed=1; }
+    [ -f "$rollback_dir/vpn_credentials.txt" ] && cp -a "$rollback_dir/vpn_credentials.txt" /root/vpn_credentials.txt 2>/dev/null || true
+    [ -f "$rollback_dir/server-setup.env" ] && cp -a "$rollback_dir/server-setup.env" /root/server-setup.env 2>/dev/null || true
+    [ -f "$rollback_dir/etc_server-setup.env" ] && cp -a "$rollback_dir/etc_server-setup.env" /etc/server-setup.env 2>/dev/null || true
 
     if command -v systemctl >/dev/null 2>&1; then
         systemctl daemon-reload 2>/dev/null || true
@@ -19132,6 +19225,15 @@ do_restore() {
     [ -d /etc/amnezia/amneziawg ] && cp -a /etc/amnezia/amneziawg "$rollback_dir/" 2>/dev/null || true
     [ -d /etc/mita ] && cp -a /etc/mita "$rollback_dir/" 2>/dev/null || true
     [ -f /etc/mita_server_config.json ] && cp -a /etc/mita_server_config.json "$rollback_dir/" 2>/dev/null || true
+    [ -f /opt/AdGuardHome/AdGuardHome.yaml ] && cp -a /opt/AdGuardHome/AdGuardHome.yaml "$rollback_dir/" 2>/dev/null || true
+    for _rb_dir in sing-box shadowtls dnstt caddy wstunnel; do
+        [ -d "/etc/$_rb_dir" ] && cp -a "/etc/$_rb_dir" "$rollback_dir/etc_$_rb_dir" 2>/dev/null || true
+    done
+    [ -d /etc/letsencrypt ] && cp -a /etc/letsencrypt "$rollback_dir/letsencrypt" 2>/dev/null || true
+    [ -d /etc/ssl/acme ] && cp -a /etc/ssl/acme "$rollback_dir/ssl_acme" 2>/dev/null || true
+    [ -f /root/vpn_credentials.txt ] && cp -a /root/vpn_credentials.txt "$rollback_dir/" 2>/dev/null || true
+    [ -f /root/server-setup.env ] && cp -a /root/server-setup.env "$rollback_dir/" 2>/dev/null || true
+    [ -f /etc/server-setup.env ] && cp -a /etc/server-setup.env "$rollback_dir/etc_server-setup.env" 2>/dev/null || true
 
     local staging
     staging=$(mktemp -d /tmp/vpn-restore-staging.XXXXXX) || die "Не удалось создать временный каталог для распаковки."
@@ -19153,7 +19255,7 @@ do_restore() {
 
     # 0.5 Проверка целостности SQLite перед наложением (T21.C03)
     if [ -f "$staging/db/x-ui.db" ]; then
-        if ! verify_sqlite_backup "$staging/db/x-ui.db" "$py_cmd"; then
+        if ! verify_sqlite_backup "$staging/db/x-ui.db"; then
             rm -rf "$staging"
             die "Ошибка: База данных в бэкапе x-ui.db повреждена (PRAGMA integrity_check failed)!"
         fi
@@ -19394,7 +19496,7 @@ audit_restore_archive() {
 
     # 2. Проверка SQLite базы (T21.C03)
     if [ -f "$staging/db/x-ui.db" ]; then
-        if ! verify_sqlite_backup "$staging/db/x-ui.db" "$py_cmd"; then
+        if ! verify_sqlite_backup "$staging/db/x-ui.db"; then
             rm -rf "$staging"
             die "Ошибка аудита: База данных x-ui.db в архиве повреждена (PRAGMA integrity_check failed)!"
         fi
@@ -20012,7 +20114,11 @@ EOF_HELP
     if [ -z "$PYTHON_CMD" ]; then
         if [ "$DRY_RUN" -eq 0 ]; then
             log "Установка python3..."
-            apt-get update -q && apt-get install -y python3 python3-bcrypt -q 2>/dev/null || apt-get install -y python3 -q || die "Не удалось установить python3."
+            if command -v apk >/dev/null 2>&1; then
+                apk add --no-cache python3 py3-bcrypt 2>/dev/null || apk add --no-cache python3 || die "Не удалось установить python3."
+            else
+                apt-get update -q && apt-get install -y python3 python3-bcrypt -q 2>/dev/null || apt-get install -y python3 -q || die "Не удалось установить python3."
+            fi
             PYTHON_CMD="python3"
         else
             die "Работоспособный Python 3 не найден в системе. Необходим для анализа базы SQLite."
@@ -20257,6 +20363,7 @@ import urllib.request
 import urllib.parse
 import re
 import shlex
+from pathlib import Path
 
 if "generate_dnstt_keypair" not in globals():
     try:
@@ -20296,8 +20403,23 @@ except Exception as e:
     print(f"[!] Предупреждение: ошибка чтения таблицы settings: {e}")
 
 # Глобальная санитизация externalProxy во всех существующих инбаундах базы данных
+def normalize_str_list(val):
+    if isinstance(val, str):
+        s = val.strip()
+        return ([x.strip() for x in s.split(",") if x.strip()] if s else []), True
+    if isinstance(val, list) and any(isinstance(x, str) and "," in x for x in val):
+        flt = []
+        for x in val:
+            if isinstance(x, str):
+                flt.extend([i.strip() for i in x.split(",") if i.strip()])
+            else:
+                flt.append(x)
+        return flt, True
+    return val, False
+
+
 try:
-    cur.execute("SELECT id, remark, stream_settings FROM inbounds")
+    cur.execute("SELECT id, remark, stream_settings FROM inbounds WHERE stream_settings IS NOT NULL AND stream_settings != ''")
     for _g_id, _g_rem, _g_st_raw in cur.fetchall():
         if not _g_st_raw:
             continue
@@ -20310,34 +20432,12 @@ try:
             _g_modified = False
             for _g_ep in _g_ext:
                 if isinstance(_g_ep, dict):
-                    if "alpn" in _g_ep:
-                        if isinstance(_g_ep["alpn"], str):
-                            val = _g_ep["alpn"].strip()
-                            _g_ep["alpn"] = [x.strip() for x in val.split(",") if x.strip()] if val else []
-                            _g_modified = True
-                        elif isinstance(_g_ep["alpn"], list) and any(isinstance(x, str) and "," in x for x in _g_ep["alpn"]):
-                            flt = []
-                            for x in _g_ep["alpn"]:
-                                if isinstance(x, str):
-                                    flt.extend([i.strip() for i in x.split(",") if i.strip()])
-                                else:
-                                    flt.append(x)
-                            _g_ep["alpn"] = flt
-                            _g_modified = True
-                    if "pinnedPeerCertSha256" in _g_ep:
-                        if isinstance(_g_ep["pinnedPeerCertSha256"], str):
-                            val = _g_ep["pinnedPeerCertSha256"].strip()
-                            _g_ep["pinnedPeerCertSha256"] = [x.strip() for x in val.split(",") if x.strip()] if val else []
-                            _g_modified = True
-                        elif isinstance(_g_ep["pinnedPeerCertSha256"], list) and any(isinstance(x, str) and "," in x for x in _g_ep["pinnedPeerCertSha256"]):
-                            flt = []
-                            for x in _g_ep["pinnedPeerCertSha256"]:
-                                if isinstance(x, str):
-                                    flt.extend([i.strip() for i in x.split(",") if i.strip()])
-                                else:
-                                    flt.append(x)
-                            _g_ep["pinnedPeerCertSha256"] = flt
-                            _g_modified = True
+                    for _field in ("alpn", "pinnedPeerCertSha256"):
+                        if _field in _g_ep:
+                            _new_val, _changed = normalize_str_list(_g_ep[_field])
+                            if _changed:
+                                _g_ep[_field] = _new_val
+                                _g_modified = True
             if _g_modified and not dry_run:
                 cur.execute("UPDATE inbounds SET stream_settings = ? WHERE id = ?", (json.dumps(_g_st, ensure_ascii=False), _g_id))
                 print(f"  [ИСПРАВЛЕНО] Инбаунд #{_g_id} ({_g_rem}): тип alpn в externalProxy исправлен со строки на массив")
@@ -20349,12 +20449,12 @@ is_docker_env = os.environ.get("IS_DOCKER_XUI", "0") == "1"
 def_p_port = "2053" if is_docker_env else "10443"
 def_s_port = "2096" if is_docker_env else "55443"
 panel_port = os.environ.get("PANEL_PORT") or existing_settings.get("webPort") or def_p_port
-if "resolve_panel_path" not in globals():
+if "resolve_panel_path" not in globals() or "resolve_wstunnel_prefix" not in globals():
     try:
-        from xray.paths import resolve_panel_path
+        from xray.paths import resolve_panel_path, resolve_wstunnel_prefix
     except Exception:
         try:
-            from src.xray.paths import resolve_panel_path
+            from src.xray.paths import resolve_panel_path, resolve_wstunnel_prefix
         except Exception:
             pass
 """Path resolution shared by the standalone configuration and repair tools."""
@@ -22871,11 +22971,11 @@ def smart_reconcile_inbound(port, protocol, tag, remark, default_settings, defau
 
     if not dry_run:
         update_fields = [
-            "protocol = ?", "tag = ?", "remark = ?", "settings = ?",
+            "port = ?", "protocol = ?", "tag = ?", "remark = ?", "settings = ?",
             "stream_settings = ?", "listen = ?", "sniffing = ?", "enable = ?"
         ]
         effective_enable = (0 if not enabled else cur_enable)
-        update_vals = [protocol, tag, final_remark, settings_json, stream_json, listen, sniffing_json, effective_enable]
+        update_vals = [port, protocol, tag, final_remark, settings_json, stream_json, listen, sniffing_json, effective_enable]
         if tr_col and tr_col in inb_cols:
             update_fields.append(f"{tr_col} = ?")
             update_vals.append(final_tr)
@@ -23474,55 +23574,55 @@ if not dry_run:
         run_file = "/run/3xui_unified_client.env" if os.path.isdir("/run") else "/tmp/3xui_unified_client.env"
         old_umask = os.umask(0o077)
         with open(run_file, "w") as f:
-            f.write(f"PRIMARY_DOMAIN={shlex.quote(domain)}\n")
-            f.write(f"PANEL_PATH={shlex.quote(panel_path)}\n")
-            f.write(f"UNIFIED_CLIENT_TAG='{unified_email}'\n")
-            f.write(f"UNIFIED_SUB_ID='{unified_sub_id}'\n")
-            f.write(f"UNIFIED_UUID='{unified_uuid}'\n")
-            f.write(f"UNIFIED_AWG_HPK='{unified_awg_hpk}'\n")
-            f.write(f"UNIFIED_AWG_PORT='{awg_v3_port}'\n")
+            f.write(f"PRIMARY_DOMAIN={shlex.quote(str(domain))}\n")
+            f.write(f"PANEL_PATH={shlex.quote(str(panel_path))}\n")
+            f.write(f"UNIFIED_CLIENT_TAG={shlex.quote(str(unified_email))}\n")
+            f.write(f"UNIFIED_SUB_ID={shlex.quote(str(unified_sub_id))}\n")
+            f.write(f"UNIFIED_UUID={shlex.quote(str(unified_uuid))}\n")
+            f.write(f"UNIFIED_AWG_HPK={shlex.quote(str(unified_awg_hpk))}\n")
+            f.write(f"UNIFIED_AWG_PORT={shlex.quote(str(awg_v3_port))}\n")
             if unified_vless_enkey:
-                f.write(f"UNIFIED_VLESS_ENKEY='{unified_vless_enkey}'\n")
+                f.write(f"UNIFIED_VLESS_ENKEY={shlex.quote(str(unified_vless_enkey))}\n")
             if enable_ss2022:
-                f.write(f"SS2022_URI='{ss2022_uri}'\n")
-                f.write(f"SS2022_PORT='{ss2022_port}'\n")
+                f.write(f"SS2022_URI={shlex.quote(str(ss2022_uri))}\n")
+                f.write(f"SS2022_PORT={shlex.quote(str(ss2022_port))}\n")
             if enable_tuic:
-                f.write(f"TUIC_URI='{tuic_uri}'\n")
-                f.write(f"TUIC_PORT='{tuic_port}'\n")
+                f.write(f"TUIC_URI={shlex.quote(str(tuic_uri))}\n")
+                f.write(f"TUIC_PORT={shlex.quote(str(tuic_port))}\n")
             if enable_mtproto:
-                f.write(f"MTPROTO_TG_URI='{mtproto_tg_uri}'\n")
-                f.write(f"MTPROTO_HTTPS_URI='{mtproto_https_uri}'\n")
-                f.write(f"MTPROTO_SECRET='{unified_mtp_secret}'\n")
-                f.write(f"MTPROTO_BOT_SECRET='{mtproto_bot_secret}'\n")
-                f.write(f"MTPROTO_PORT='{mtproto_port}'\n")
+                f.write(f"MTPROTO_TG_URI={shlex.quote(str(mtproto_tg_uri))}\n")
+                f.write(f"MTPROTO_HTTPS_URI={shlex.quote(str(mtproto_https_uri))}\n")
+                f.write(f"MTPROTO_SECRET={shlex.quote(str(unified_mtp_secret))}\n")
+                f.write(f"MTPROTO_BOT_SECRET={shlex.quote(str(mtproto_bot_secret))}\n")
+                f.write(f"MTPROTO_PORT={shlex.quote(str(mtproto_port))}\n")
             if enable_masque or os.path.exists("/etc/sing-box/masque.json"):
-                f.write(f"MASQUE_URI='{masque_uri}'\n")
-                f.write(f"MASQUE_PORT='{masque_port}'\n")
-                f.write(f"MASQUE_USER='{masque_user}'\n")
-                f.write(f"MASQUE_PASSWORD='{masque_password}'\n")
+                f.write(f"MASQUE_URI={shlex.quote(str(masque_uri))}\n")
+                f.write(f"MASQUE_PORT={shlex.quote(str(masque_port))}\n")
+                f.write(f"MASQUE_USER={shlex.quote(str(masque_user))}\n")
+                f.write(f"MASQUE_PASSWORD={shlex.quote(str(masque_password))}\n")
             if enable_shadowtls or os.path.exists("/etc/systemd/system/shadow-tls.service"):
-                f.write(f"SHADOWTLS_URI='{shadowtls_uri}'\n")
-                f.write(f"SS_SHADOWTLS_URI='{ss_shadowtls_uri}'\n")
-                f.write(f"SHADOWTLS_PORT='{shadowtls_port}'\n")
-                f.write(f"SHADOWTLS_SNI='{shadowtls_sni}'\n")
-                f.write(f"SHADOWTLS_PASSWORD='{shadowtls_password}'\n")
+                f.write(f"SHADOWTLS_URI={shlex.quote(str(shadowtls_uri))}\n")
+                f.write(f"SS_SHADOWTLS_URI={shlex.quote(str(ss_shadowtls_uri))}\n")
+                f.write(f"SHADOWTLS_PORT={shlex.quote(str(shadowtls_port))}\n")
+                f.write(f"SHADOWTLS_SNI={shlex.quote(str(shadowtls_sni))}\n")
+                f.write(f"SHADOWTLS_PASSWORD={shlex.quote(str(shadowtls_password))}\n")
             if (enable_wstunnel or os.path.exists("/etc/systemd/system/wstunnel.service")) and wstunnel_prefix:
-                f.write(f"WSTUNNEL_CLI='{wstunnel_cli}'\n")
-                f.write(f"WSTUNNEL_URI='{wstunnel_uri}'\n")
-                f.write(f"WSTUNNEL_PREFIX='{wstunnel_prefix}'\n")
-                f.write(f"WSTUNNEL_PORT='{wstunnel_port}'\n")
+                f.write(f"WSTUNNEL_CLI={shlex.quote(str(wstunnel_cli))}\n")
+                f.write(f"WSTUNNEL_URI={shlex.quote(str(wstunnel_uri))}\n")
+                f.write(f"WSTUNNEL_PREFIX={shlex.quote(str(wstunnel_prefix))}\n")
+                f.write(f"WSTUNNEL_PORT={shlex.quote(str(wstunnel_port))}\n")
             if enable_zapret or os.path.exists("/etc/systemd/system/zapret-server.service"):
-                f.write(f"ZAPRET_INFO='{zapret_info}'\n")
+                f.write(f"ZAPRET_INFO={shlex.quote(str(zapret_info))}\n")
             if enable_naive or os.path.exists("/etc/systemd/system/caddy-naive.service"):
-                f.write(f"NAIVE_URI='{naive_uri}'\n")
-                f.write(f"NAIVE_PORT='{naive_port}'\n")
-                f.write(f"NAIVE_USER='{naive_user}'\n")
-                f.write(f"NAIVE_PASS='{naive_pass}'\n")
+                f.write(f"NAIVE_URI={shlex.quote(str(naive_uri))}\n")
+                f.write(f"NAIVE_PORT={shlex.quote(str(naive_port))}\n")
+                f.write(f"NAIVE_USER={shlex.quote(str(naive_user))}\n")
+                f.write(f"NAIVE_PASS={shlex.quote(str(naive_pass))}\n")
             if enable_dnstt or os.path.exists("/etc/systemd/system/dnstt-server.service"):
-                f.write(f"DNSTT_CLI='{dnstt_cli}'\n")
-                f.write(f"DNSTT_PORT='{dnstt_port}'\n")
-                f.write(f"DNSTT_DOMAIN='{dnstt_domain}'\n")
-                f.write(f"DNSTT_PUBKEY='{dnstt_pubkey}'\n")
+                f.write(f"DNSTT_CLI={shlex.quote(str(dnstt_cli))}\n")
+                f.write(f"DNSTT_PORT={shlex.quote(str(dnstt_port))}\n")
+                f.write(f"DNSTT_DOMAIN={shlex.quote(str(dnstt_domain))}\n")
+                f.write(f"DNSTT_PUBKEY={shlex.quote(str(dnstt_pubkey))}\n")
             if (enable_mieru or os.path.exists("/etc/systemd/system/mita.service")) and mieru_user and mieru_pass:
                 f.write(f"ENABLE_MIERU='1'\n")
                 f.write(f"MIERU_PORT={shlex.quote(mieru_port)}\n")
@@ -23703,15 +23803,17 @@ if not dry_run and (is_docker_env or os.path.isdir("/etc/dokploy/traefik/dynamic
         _vpn_yml_path.write_text("\n".join(_vpn_lines) + "\n", encoding="utf-8")
         print(f"  [OK] Маршруты Dokploy Traefik dynamic применены ({backend_name}:{xhttp_port} -> {_v_host}): {_vpn_yml_path}")
     except Exception as _e_dok:
-        pass
+        print(f"  [!] Ошибка реконсиляции Dokploy Traefik: {_e_dok}", file=sys.stderr)
 
 # Автоматическая реконсиляция Nginx для xHTTP (H2C proxy_pass и $badbot whitelist)
 if not dry_run and os.path.isfile("/etc/nginx/conf.d/01-main.conf"):
     try:
         nginx_reloaded = False
+        nginx_backups = {}
         norm_xhttp_path = f"/{xhttp_path.strip('/')}/"
         main_conf_p = Path("/etc/nginx/conf.d/01-main.conf")
         main_conf = main_conf_p.read_text(encoding="utf-8")
+        orig_main_conf = main_conf
 
         # 1. Заменяем устаревший grpc_pass на proxy_pass если он остался в 01-main.conf
         if "grpc_pass grpc://xray_xhttp_stream;" in main_conf:
@@ -23719,6 +23821,7 @@ if not dry_run and os.path.isfile("/etc/nginx/conf.d/01-main.conf"):
                 "grpc_read_timeout 1h;\n        grpc_send_timeout 1h;\n        grpc_socket_keepalive on;\n\n        grpc_set_header Host $http_host;\n        grpc_set_header X-Real-IP $ak_real_ip;\n        grpc_set_header X-Forwarded-For $ak_real_ip;\n        grpc_set_header X-Forwarded-Proto $scheme;\n\n        grpc_pass grpc://xray_xhttp_stream;",
                 "send_timeout 1h;\n        proxy_read_timeout 1h;\n        proxy_send_timeout 1h;\n        proxy_buffering off;\n        proxy_request_buffering off;\n        proxy_http_version 1.1;\n\n        proxy_set_header Host $http_host;\n        proxy_set_header X-Real-IP $ak_real_ip;\n        proxy_set_header X-Forwarded-For $ak_real_ip;\n        proxy_set_header X-Forwarded-Proto $scheme;\n\n        proxy_pass http://xray_xhttp_stream;"
             )
+            nginx_backups[main_conf_p] = orig_main_conf
             main_conf_p.write_text(main_conf, encoding="utf-8")
             nginx_reloaded = True
             print("  [OK] Nginx 01-main.conf: обновлен grpc_pass -> H2C proxy_pass")
@@ -23745,6 +23848,8 @@ if not dry_run and os.path.isfile("/etc/nginx/conf.d/01-main.conf"):
             )
             last_brace_idx = main_conf.rfind("}")
             if last_brace_idx != -1:
+                if main_conf_p not in nginx_backups:
+                    nginx_backups[main_conf_p] = orig_main_conf
                 main_conf = main_conf[:last_brace_idx] + xhttp_loc_block + main_conf[last_brace_idx:]
                 main_conf_p.write_text(main_conf, encoding="utf-8")
                 nginx_reloaded = True
@@ -23754,20 +23859,27 @@ if not dry_run and os.path.isfile("/etc/nginx/conf.d/01-main.conf"):
         nginx_conf_p = Path("/etc/nginx/nginx.conf")
         if nginx_conf_p.is_file():
             nginx_conf = nginx_conf_p.read_text(encoding="utf-8")
+            orig_nginx_conf = nginx_conf
             badbot_entry = f"~^1:[01]:{norm_xhttp_path} 0;"
             if badbot_entry not in nginx_conf and "$badbot {" in nginx_conf:
                 insert_pos = nginx_conf.find("$badbot {") + len("$badbot {")
                 nginx_conf = nginx_conf[:insert_pos] + f"\n        {badbot_entry}" + nginx_conf[insert_pos:]
+                nginx_backups[nginx_conf_p] = orig_nginx_conf
                 nginx_conf_p.write_text(nginx_conf, encoding="utf-8")
                 nginx_reloaded = True
                 print(f"  [OK] Nginx nginx.conf: путь {norm_xhttp_path} добавлен в whitelist карты $badbot")
 
         if nginx_reloaded:
             import subprocess
-            subprocess.run(["nginx", "-t"], check=False)
-            subprocess.run(["nginx", "-s", "reload"], check=False)
+            test_res = subprocess.run(["nginx", "-t"], check=False, capture_output=True, text=True)
+            if test_res.returncode == 0:
+                subprocess.run(["nginx", "-s", "reload"], check=False)
+            else:
+                for bpath, bcontent in nginx_backups.items():
+                    bpath.write_text(bcontent, encoding="utf-8")
+                print(f"  [!] nginx -t failed, changes rolled back: {test_res.stderr.strip()}", file=sys.stderr)
     except Exception as _e_ng:
-        pass
+        print(f"  [!] Ошибка реконсиляции Nginx: {_e_ng}", file=sys.stderr)
 
 conn.close()
 EOF_PYTHON_CONFIG
@@ -23864,18 +23976,17 @@ EOF_CLEAN_JSON
                     fi
                 fi
             fi
-            [ -n "$LATEST_TAG" ] || LATEST_TAG="v26.10.21"
+            [ -n "$LATEST_TAG" ] || LATEST_TAG="v26.12.22"
             CLEAN_LATEST="${LATEST_TAG#v}"
 
             if [ -z "$CURRENT_VER" ] || [ "$CURRENT_VER" != "$CLEAN_LATEST" ]; then
                 log "Обновление ядра Xray до последней версии ($CURRENT_VER -> $LATEST_TAG)..."
-                TMP_XRAY_DIR="/tmp/xray_update_$$"
-                mkdir -p "$TMP_XRAY_DIR"
+                TMP_XRAY_DIR="$(mktemp -d /tmp/xray_update.XXXXXX)"
                 XRAY_ZIP="$TMP_XRAY_DIR/xray.zip"
                 
                 DL_URL="https://github.com/XTLS/Xray-core/releases/download/${LATEST_TAG}/Xray-linux-${XRAY_ARCH}.zip"
                 if curl -fsSL --connect-timeout 15 "$DL_URL" -o "$XRAY_ZIP" 2>/dev/null; then
-                    python3 -c "import zipfile; zipfile.ZipFile('$XRAY_ZIP').extractall('$TMP_XRAY_DIR')" 2>/dev/null || true
+                    python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$XRAY_ZIP" "$TMP_XRAY_DIR" 2>/dev/null || true
                     if [ -f "$TMP_XRAY_DIR/xray" ]; then
                         chmod +x "$TMP_XRAY_DIR/xray"
                         if "$TMP_XRAY_DIR/xray" -version >/dev/null 2>&1; then
@@ -23931,7 +24042,7 @@ EOF_CLEAN_JSON
             fi
 
             if nginx -t >/dev/null 2>&1; then
-                systemctl reload nginx 2>/dev/null && ok "Nginx успешно применил конфигурацию (Zero Downtime reload)." || true
+                svc_reload nginx 2>/dev/null && ok "Nginx успешно применил конфигурацию (Zero Downtime reload)." || true
             fi
         fi
     fi

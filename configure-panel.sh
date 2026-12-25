@@ -509,7 +509,7 @@ load_config_data_safe() {
             # Security check: forbid overwriting critical system environment variables
             local upper_key="${key^^}"
             case "$upper_key" in
-                PATH|LD_PRELOAD|LD_LIBRARY_PATH|LD_AUDIT|IFS|SHELL|EUID|UID|PPID|BASH_ENV|ENV|CDPATH|PYTHONPATH|PYTHONHOME|PROMPT_COMMAND|BASH_OPTS|SHELLOPTS|GLOBIGNORE|BASH_XTRACEFD)
+                PATH|LD_PRELOAD|LD_LIBRARY_PATH|LD_AUDIT|IFS|SHELL|EUID|UID|PPID|BASH_ENV|ENV|CDPATH|PYTHONPATH|PYTHONHOME|PROMPT_COMMAND|BASHOPTS|BASH_OPTS|SHELLOPTS|GLOBIGNORE|BASH_XTRACEFD)
                     echo "[ERROR] Security violation in $env_file line $line_no: overwriting critical system variable '$key' is forbidden!" >&2
                     return 1
                     ;;
@@ -825,8 +825,8 @@ acquire_stack_lock() {
         # Check if holder PID is dead (stale lock recovery)
         if [ -n "$holder_pid" ] && ! kill -0 "$holder_pid" 2>/dev/null; then
             if command -v flock >/dev/null 2>&1; then
-                echo "$$" > "$lock_path" 2>/dev/null || true
                 if flock -n "$VPN_STACK_LOCK_FD" 2>/dev/null; then
+                    echo "$$" > "$lock_path" 2>/dev/null || true
                     export VPN_STACK_LOCK_HELD_BY="$$"
                     export VPN_STACK_LOCK_ACTIVE_PATH="$lock_path"
                     _setup_lock_traps
@@ -1438,7 +1438,8 @@ backup_sqlite_db() {
 
     # 2. Secondary: sqlite3 CLI .backup command (atomic, WAL-safe)
     if [ "$backup_ok" -eq 0 ] && command -v sqlite3 >/dev/null 2>&1; then
-        if sqlite3 "$src" ".backup '$dst'" 2>/dev/null; then
+        local _esc_dst="${dst//\'/\'\'}"
+        if sqlite3 "$src" ".backup '${_esc_dst}'" 2>/dev/null; then
             if verify_sqlite_backup "$dst" "$py_cmd"; then
                 backup_ok=1
             fi
@@ -1507,6 +1508,21 @@ do_restore_rollback() {
         cp -a "$rollback_dir/mita_server_config.json" /etc/mita_server_config.json 2>/dev/null || rollback_failed=1
         chown mita:mita /etc/mita_server_config.json 2>/dev/null || true
     fi
+    if [ -f "$rollback_dir/AdGuardHome.yaml" ]; then
+        mkdir -p /opt/AdGuardHome 2>/dev/null || true
+        cp -a "$rollback_dir/AdGuardHome.yaml" /opt/AdGuardHome/AdGuardHome.yaml 2>/dev/null || rollback_failed=1
+    fi
+    for _rb_dir in sing-box shadowtls dnstt caddy wstunnel; do
+        if [ -d "$rollback_dir/etc_$_rb_dir" ]; then
+            mkdir -p "/etc/$_rb_dir" 2>/dev/null || true
+            cp -a "$rollback_dir/etc_$_rb_dir/." "/etc/$_rb_dir/" 2>/dev/null || rollback_failed=1
+        fi
+    done
+    [ -d "$rollback_dir/letsencrypt" ] && { mkdir -p /etc/letsencrypt 2>/dev/null || true; cp -a "$rollback_dir/letsencrypt/." /etc/letsencrypt/ 2>/dev/null || rollback_failed=1; }
+    [ -d "$rollback_dir/ssl_acme" ] && { mkdir -p /etc/ssl/acme 2>/dev/null || true; cp -a "$rollback_dir/ssl_acme/." /etc/ssl/acme/ 2>/dev/null || rollback_failed=1; }
+    [ -f "$rollback_dir/vpn_credentials.txt" ] && cp -a "$rollback_dir/vpn_credentials.txt" /root/vpn_credentials.txt 2>/dev/null || true
+    [ -f "$rollback_dir/server-setup.env" ] && cp -a "$rollback_dir/server-setup.env" /root/server-setup.env 2>/dev/null || true
+    [ -f "$rollback_dir/etc_server-setup.env" ] && cp -a "$rollback_dir/etc_server-setup.env" /etc/server-setup.env 2>/dev/null || true
 
     if command -v systemctl >/dev/null 2>&1; then
         systemctl daemon-reload 2>/dev/null || true
@@ -1715,6 +1731,15 @@ do_restore() {
     [ -d /etc/amnezia/amneziawg ] && cp -a /etc/amnezia/amneziawg "$rollback_dir/" 2>/dev/null || true
     [ -d /etc/mita ] && cp -a /etc/mita "$rollback_dir/" 2>/dev/null || true
     [ -f /etc/mita_server_config.json ] && cp -a /etc/mita_server_config.json "$rollback_dir/" 2>/dev/null || true
+    [ -f /opt/AdGuardHome/AdGuardHome.yaml ] && cp -a /opt/AdGuardHome/AdGuardHome.yaml "$rollback_dir/" 2>/dev/null || true
+    for _rb_dir in sing-box shadowtls dnstt caddy wstunnel; do
+        [ -d "/etc/$_rb_dir" ] && cp -a "/etc/$_rb_dir" "$rollback_dir/etc_$_rb_dir" 2>/dev/null || true
+    done
+    [ -d /etc/letsencrypt ] && cp -a /etc/letsencrypt "$rollback_dir/letsencrypt" 2>/dev/null || true
+    [ -d /etc/ssl/acme ] && cp -a /etc/ssl/acme "$rollback_dir/ssl_acme" 2>/dev/null || true
+    [ -f /root/vpn_credentials.txt ] && cp -a /root/vpn_credentials.txt "$rollback_dir/" 2>/dev/null || true
+    [ -f /root/server-setup.env ] && cp -a /root/server-setup.env "$rollback_dir/" 2>/dev/null || true
+    [ -f /etc/server-setup.env ] && cp -a /etc/server-setup.env "$rollback_dir/etc_server-setup.env" 2>/dev/null || true
 
     local staging
     staging=$(mktemp -d /tmp/vpn-restore-staging.XXXXXX) || die "Не удалось создать временный каталог для распаковки."
@@ -1736,7 +1761,7 @@ do_restore() {
 
     # 0.5 Проверка целостности SQLite перед наложением (T21.C03)
     if [ -f "$staging/db/x-ui.db" ]; then
-        if ! verify_sqlite_backup "$staging/db/x-ui.db" "$py_cmd"; then
+        if ! verify_sqlite_backup "$staging/db/x-ui.db"; then
             rm -rf "$staging"
             die "Ошибка: База данных в бэкапе x-ui.db повреждена (PRAGMA integrity_check failed)!"
         fi
@@ -1977,7 +2002,7 @@ audit_restore_archive() {
 
     # 2. Проверка SQLite базы (T21.C03)
     if [ -f "$staging/db/x-ui.db" ]; then
-        if ! verify_sqlite_backup "$staging/db/x-ui.db" "$py_cmd"; then
+        if ! verify_sqlite_backup "$staging/db/x-ui.db"; then
             rm -rf "$staging"
             die "Ошибка аудита: База данных x-ui.db в архиве повреждена (PRAGMA integrity_check failed)!"
         fi
@@ -2344,7 +2369,7 @@ load_config_data_safe() {
             # Security check: forbid overwriting critical system environment variables
             local upper_key="${key^^}"
             case "$upper_key" in
-                PATH|LD_PRELOAD|LD_LIBRARY_PATH|LD_AUDIT|IFS|SHELL|EUID|UID|PPID|BASH_ENV|ENV|CDPATH|PYTHONPATH|PYTHONHOME|PROMPT_COMMAND|BASH_OPTS|SHELLOPTS|GLOBIGNORE|BASH_XTRACEFD)
+                PATH|LD_PRELOAD|LD_LIBRARY_PATH|LD_AUDIT|IFS|SHELL|EUID|UID|PPID|BASH_ENV|ENV|CDPATH|PYTHONPATH|PYTHONHOME|PROMPT_COMMAND|BASHOPTS|BASH_OPTS|SHELLOPTS|GLOBIGNORE|BASH_XTRACEFD)
                     echo "[ERROR] Security violation in $env_file line $line_no: overwriting critical system variable '$key' is forbidden!" >&2
                     return 1
                     ;;
@@ -3100,7 +3125,8 @@ backup_sqlite_db() {
 
     # 2. Secondary: sqlite3 CLI .backup command (atomic, WAL-safe)
     if [ "$backup_ok" -eq 0 ] && command -v sqlite3 >/dev/null 2>&1; then
-        if sqlite3 "$src" ".backup '$dst'" 2>/dev/null; then
+        local _esc_dst="${dst//\'/\'\'}"
+        if sqlite3 "$src" ".backup '${_esc_dst}'" 2>/dev/null; then
             if verify_sqlite_backup "$dst" "$py_cmd"; then
                 backup_ok=1
             fi
@@ -3169,6 +3195,21 @@ do_restore_rollback() {
         cp -a "$rollback_dir/mita_server_config.json" /etc/mita_server_config.json 2>/dev/null || rollback_failed=1
         chown mita:mita /etc/mita_server_config.json 2>/dev/null || true
     fi
+    if [ -f "$rollback_dir/AdGuardHome.yaml" ]; then
+        mkdir -p /opt/AdGuardHome 2>/dev/null || true
+        cp -a "$rollback_dir/AdGuardHome.yaml" /opt/AdGuardHome/AdGuardHome.yaml 2>/dev/null || rollback_failed=1
+    fi
+    for _rb_dir in sing-box shadowtls dnstt caddy wstunnel; do
+        if [ -d "$rollback_dir/etc_$_rb_dir" ]; then
+            mkdir -p "/etc/$_rb_dir" 2>/dev/null || true
+            cp -a "$rollback_dir/etc_$_rb_dir/." "/etc/$_rb_dir/" 2>/dev/null || rollback_failed=1
+        fi
+    done
+    [ -d "$rollback_dir/letsencrypt" ] && { mkdir -p /etc/letsencrypt 2>/dev/null || true; cp -a "$rollback_dir/letsencrypt/." /etc/letsencrypt/ 2>/dev/null || rollback_failed=1; }
+    [ -d "$rollback_dir/ssl_acme" ] && { mkdir -p /etc/ssl/acme 2>/dev/null || true; cp -a "$rollback_dir/ssl_acme/." /etc/ssl/acme/ 2>/dev/null || rollback_failed=1; }
+    [ -f "$rollback_dir/vpn_credentials.txt" ] && cp -a "$rollback_dir/vpn_credentials.txt" /root/vpn_credentials.txt 2>/dev/null || true
+    [ -f "$rollback_dir/server-setup.env" ] && cp -a "$rollback_dir/server-setup.env" /root/server-setup.env 2>/dev/null || true
+    [ -f "$rollback_dir/etc_server-setup.env" ] && cp -a "$rollback_dir/etc_server-setup.env" /etc/server-setup.env 2>/dev/null || true
 
     if command -v systemctl >/dev/null 2>&1; then
         systemctl daemon-reload 2>/dev/null || true
@@ -3377,6 +3418,15 @@ do_restore() {
     [ -d /etc/amnezia/amneziawg ] && cp -a /etc/amnezia/amneziawg "$rollback_dir/" 2>/dev/null || true
     [ -d /etc/mita ] && cp -a /etc/mita "$rollback_dir/" 2>/dev/null || true
     [ -f /etc/mita_server_config.json ] && cp -a /etc/mita_server_config.json "$rollback_dir/" 2>/dev/null || true
+    [ -f /opt/AdGuardHome/AdGuardHome.yaml ] && cp -a /opt/AdGuardHome/AdGuardHome.yaml "$rollback_dir/" 2>/dev/null || true
+    for _rb_dir in sing-box shadowtls dnstt caddy wstunnel; do
+        [ -d "/etc/$_rb_dir" ] && cp -a "/etc/$_rb_dir" "$rollback_dir/etc_$_rb_dir" 2>/dev/null || true
+    done
+    [ -d /etc/letsencrypt ] && cp -a /etc/letsencrypt "$rollback_dir/letsencrypt" 2>/dev/null || true
+    [ -d /etc/ssl/acme ] && cp -a /etc/ssl/acme "$rollback_dir/ssl_acme" 2>/dev/null || true
+    [ -f /root/vpn_credentials.txt ] && cp -a /root/vpn_credentials.txt "$rollback_dir/" 2>/dev/null || true
+    [ -f /root/server-setup.env ] && cp -a /root/server-setup.env "$rollback_dir/" 2>/dev/null || true
+    [ -f /etc/server-setup.env ] && cp -a /etc/server-setup.env "$rollback_dir/etc_server-setup.env" 2>/dev/null || true
 
     local staging
     staging=$(mktemp -d /tmp/vpn-restore-staging.XXXXXX) || die "Не удалось создать временный каталог для распаковки."
@@ -3398,7 +3448,7 @@ do_restore() {
 
     # 0.5 Проверка целостности SQLite перед наложением (T21.C03)
     if [ -f "$staging/db/x-ui.db" ]; then
-        if ! verify_sqlite_backup "$staging/db/x-ui.db" "$py_cmd"; then
+        if ! verify_sqlite_backup "$staging/db/x-ui.db"; then
             rm -rf "$staging"
             die "Ошибка: База данных в бэкапе x-ui.db повреждена (PRAGMA integrity_check failed)!"
         fi
@@ -3639,7 +3689,7 @@ audit_restore_archive() {
 
     # 2. Проверка SQLite базы (T21.C03)
     if [ -f "$staging/db/x-ui.db" ]; then
-        if ! verify_sqlite_backup "$staging/db/x-ui.db" "$py_cmd"; then
+        if ! verify_sqlite_backup "$staging/db/x-ui.db"; then
             rm -rf "$staging"
             die "Ошибка аудита: База данных x-ui.db в архиве повреждена (PRAGMA integrity_check failed)!"
         fi
@@ -4257,7 +4307,11 @@ EOF_HELP
     if [ -z "$PYTHON_CMD" ]; then
         if [ "$DRY_RUN" -eq 0 ]; then
             log "Установка python3..."
-            apt-get update -q && apt-get install -y python3 python3-bcrypt -q 2>/dev/null || apt-get install -y python3 -q || die "Не удалось установить python3."
+            if command -v apk >/dev/null 2>&1; then
+                apk add --no-cache python3 py3-bcrypt 2>/dev/null || apk add --no-cache python3 || die "Не удалось установить python3."
+            else
+                apt-get update -q && apt-get install -y python3 python3-bcrypt -q 2>/dev/null || apt-get install -y python3 -q || die "Не удалось установить python3."
+            fi
             PYTHON_CMD="python3"
         else
             die "Работоспособный Python 3 не найден в системе. Необходим для анализа базы SQLite."
@@ -4502,6 +4556,7 @@ import urllib.request
 import urllib.parse
 import re
 import shlex
+from pathlib import Path
 
 if "generate_dnstt_keypair" not in globals():
     try:
@@ -4541,8 +4596,23 @@ except Exception as e:
     print(f"[!] Предупреждение: ошибка чтения таблицы settings: {e}")
 
 # Глобальная санитизация externalProxy во всех существующих инбаундах базы данных
+def normalize_str_list(val):
+    if isinstance(val, str):
+        s = val.strip()
+        return ([x.strip() for x in s.split(",") if x.strip()] if s else []), True
+    if isinstance(val, list) and any(isinstance(x, str) and "," in x for x in val):
+        flt = []
+        for x in val:
+            if isinstance(x, str):
+                flt.extend([i.strip() for i in x.split(",") if i.strip()])
+            else:
+                flt.append(x)
+        return flt, True
+    return val, False
+
+
 try:
-    cur.execute("SELECT id, remark, stream_settings FROM inbounds")
+    cur.execute("SELECT id, remark, stream_settings FROM inbounds WHERE stream_settings IS NOT NULL AND stream_settings != ''")
     for _g_id, _g_rem, _g_st_raw in cur.fetchall():
         if not _g_st_raw:
             continue
@@ -4555,34 +4625,12 @@ try:
             _g_modified = False
             for _g_ep in _g_ext:
                 if isinstance(_g_ep, dict):
-                    if "alpn" in _g_ep:
-                        if isinstance(_g_ep["alpn"], str):
-                            val = _g_ep["alpn"].strip()
-                            _g_ep["alpn"] = [x.strip() for x in val.split(",") if x.strip()] if val else []
-                            _g_modified = True
-                        elif isinstance(_g_ep["alpn"], list) and any(isinstance(x, str) and "," in x for x in _g_ep["alpn"]):
-                            flt = []
-                            for x in _g_ep["alpn"]:
-                                if isinstance(x, str):
-                                    flt.extend([i.strip() for i in x.split(",") if i.strip()])
-                                else:
-                                    flt.append(x)
-                            _g_ep["alpn"] = flt
-                            _g_modified = True
-                    if "pinnedPeerCertSha256" in _g_ep:
-                        if isinstance(_g_ep["pinnedPeerCertSha256"], str):
-                            val = _g_ep["pinnedPeerCertSha256"].strip()
-                            _g_ep["pinnedPeerCertSha256"] = [x.strip() for x in val.split(",") if x.strip()] if val else []
-                            _g_modified = True
-                        elif isinstance(_g_ep["pinnedPeerCertSha256"], list) and any(isinstance(x, str) and "," in x for x in _g_ep["pinnedPeerCertSha256"]):
-                            flt = []
-                            for x in _g_ep["pinnedPeerCertSha256"]:
-                                if isinstance(x, str):
-                                    flt.extend([i.strip() for i in x.split(",") if i.strip()])
-                                else:
-                                    flt.append(x)
-                            _g_ep["pinnedPeerCertSha256"] = flt
-                            _g_modified = True
+                    for _field in ("alpn", "pinnedPeerCertSha256"):
+                        if _field in _g_ep:
+                            _new_val, _changed = normalize_str_list(_g_ep[_field])
+                            if _changed:
+                                _g_ep[_field] = _new_val
+                                _g_modified = True
             if _g_modified and not dry_run:
                 cur.execute("UPDATE inbounds SET stream_settings = ? WHERE id = ?", (json.dumps(_g_st, ensure_ascii=False), _g_id))
                 print(f"  [ИСПРАВЛЕНО] Инбаунд #{_g_id} ({_g_rem}): тип alpn в externalProxy исправлен со строки на массив")
@@ -4594,12 +4642,12 @@ is_docker_env = os.environ.get("IS_DOCKER_XUI", "0") == "1"
 def_p_port = "2053" if is_docker_env else "10443"
 def_s_port = "2096" if is_docker_env else "55443"
 panel_port = os.environ.get("PANEL_PORT") or existing_settings.get("webPort") or def_p_port
-if "resolve_panel_path" not in globals():
+if "resolve_panel_path" not in globals() or "resolve_wstunnel_prefix" not in globals():
     try:
-        from xray.paths import resolve_panel_path
+        from xray.paths import resolve_panel_path, resolve_wstunnel_prefix
     except Exception:
         try:
-            from src.xray.paths import resolve_panel_path
+            from src.xray.paths import resolve_panel_path, resolve_wstunnel_prefix
         except Exception:
             pass
 """Path resolution shared by the standalone configuration and repair tools."""
@@ -7116,11 +7164,11 @@ def smart_reconcile_inbound(port, protocol, tag, remark, default_settings, defau
 
     if not dry_run:
         update_fields = [
-            "protocol = ?", "tag = ?", "remark = ?", "settings = ?",
+            "port = ?", "protocol = ?", "tag = ?", "remark = ?", "settings = ?",
             "stream_settings = ?", "listen = ?", "sniffing = ?", "enable = ?"
         ]
         effective_enable = (0 if not enabled else cur_enable)
-        update_vals = [protocol, tag, final_remark, settings_json, stream_json, listen, sniffing_json, effective_enable]
+        update_vals = [port, protocol, tag, final_remark, settings_json, stream_json, listen, sniffing_json, effective_enable]
         if tr_col and tr_col in inb_cols:
             update_fields.append(f"{tr_col} = ?")
             update_vals.append(final_tr)
@@ -7719,55 +7767,55 @@ if not dry_run:
         run_file = "/run/3xui_unified_client.env" if os.path.isdir("/run") else "/tmp/3xui_unified_client.env"
         old_umask = os.umask(0o077)
         with open(run_file, "w") as f:
-            f.write(f"PRIMARY_DOMAIN={shlex.quote(domain)}\n")
-            f.write(f"PANEL_PATH={shlex.quote(panel_path)}\n")
-            f.write(f"UNIFIED_CLIENT_TAG='{unified_email}'\n")
-            f.write(f"UNIFIED_SUB_ID='{unified_sub_id}'\n")
-            f.write(f"UNIFIED_UUID='{unified_uuid}'\n")
-            f.write(f"UNIFIED_AWG_HPK='{unified_awg_hpk}'\n")
-            f.write(f"UNIFIED_AWG_PORT='{awg_v3_port}'\n")
+            f.write(f"PRIMARY_DOMAIN={shlex.quote(str(domain))}\n")
+            f.write(f"PANEL_PATH={shlex.quote(str(panel_path))}\n")
+            f.write(f"UNIFIED_CLIENT_TAG={shlex.quote(str(unified_email))}\n")
+            f.write(f"UNIFIED_SUB_ID={shlex.quote(str(unified_sub_id))}\n")
+            f.write(f"UNIFIED_UUID={shlex.quote(str(unified_uuid))}\n")
+            f.write(f"UNIFIED_AWG_HPK={shlex.quote(str(unified_awg_hpk))}\n")
+            f.write(f"UNIFIED_AWG_PORT={shlex.quote(str(awg_v3_port))}\n")
             if unified_vless_enkey:
-                f.write(f"UNIFIED_VLESS_ENKEY='{unified_vless_enkey}'\n")
+                f.write(f"UNIFIED_VLESS_ENKEY={shlex.quote(str(unified_vless_enkey))}\n")
             if enable_ss2022:
-                f.write(f"SS2022_URI='{ss2022_uri}'\n")
-                f.write(f"SS2022_PORT='{ss2022_port}'\n")
+                f.write(f"SS2022_URI={shlex.quote(str(ss2022_uri))}\n")
+                f.write(f"SS2022_PORT={shlex.quote(str(ss2022_port))}\n")
             if enable_tuic:
-                f.write(f"TUIC_URI='{tuic_uri}'\n")
-                f.write(f"TUIC_PORT='{tuic_port}'\n")
+                f.write(f"TUIC_URI={shlex.quote(str(tuic_uri))}\n")
+                f.write(f"TUIC_PORT={shlex.quote(str(tuic_port))}\n")
             if enable_mtproto:
-                f.write(f"MTPROTO_TG_URI='{mtproto_tg_uri}'\n")
-                f.write(f"MTPROTO_HTTPS_URI='{mtproto_https_uri}'\n")
-                f.write(f"MTPROTO_SECRET='{unified_mtp_secret}'\n")
-                f.write(f"MTPROTO_BOT_SECRET='{mtproto_bot_secret}'\n")
-                f.write(f"MTPROTO_PORT='{mtproto_port}'\n")
+                f.write(f"MTPROTO_TG_URI={shlex.quote(str(mtproto_tg_uri))}\n")
+                f.write(f"MTPROTO_HTTPS_URI={shlex.quote(str(mtproto_https_uri))}\n")
+                f.write(f"MTPROTO_SECRET={shlex.quote(str(unified_mtp_secret))}\n")
+                f.write(f"MTPROTO_BOT_SECRET={shlex.quote(str(mtproto_bot_secret))}\n")
+                f.write(f"MTPROTO_PORT={shlex.quote(str(mtproto_port))}\n")
             if enable_masque or os.path.exists("/etc/sing-box/masque.json"):
-                f.write(f"MASQUE_URI='{masque_uri}'\n")
-                f.write(f"MASQUE_PORT='{masque_port}'\n")
-                f.write(f"MASQUE_USER='{masque_user}'\n")
-                f.write(f"MASQUE_PASSWORD='{masque_password}'\n")
+                f.write(f"MASQUE_URI={shlex.quote(str(masque_uri))}\n")
+                f.write(f"MASQUE_PORT={shlex.quote(str(masque_port))}\n")
+                f.write(f"MASQUE_USER={shlex.quote(str(masque_user))}\n")
+                f.write(f"MASQUE_PASSWORD={shlex.quote(str(masque_password))}\n")
             if enable_shadowtls or os.path.exists("/etc/systemd/system/shadow-tls.service"):
-                f.write(f"SHADOWTLS_URI='{shadowtls_uri}'\n")
-                f.write(f"SS_SHADOWTLS_URI='{ss_shadowtls_uri}'\n")
-                f.write(f"SHADOWTLS_PORT='{shadowtls_port}'\n")
-                f.write(f"SHADOWTLS_SNI='{shadowtls_sni}'\n")
-                f.write(f"SHADOWTLS_PASSWORD='{shadowtls_password}'\n")
+                f.write(f"SHADOWTLS_URI={shlex.quote(str(shadowtls_uri))}\n")
+                f.write(f"SS_SHADOWTLS_URI={shlex.quote(str(ss_shadowtls_uri))}\n")
+                f.write(f"SHADOWTLS_PORT={shlex.quote(str(shadowtls_port))}\n")
+                f.write(f"SHADOWTLS_SNI={shlex.quote(str(shadowtls_sni))}\n")
+                f.write(f"SHADOWTLS_PASSWORD={shlex.quote(str(shadowtls_password))}\n")
             if (enable_wstunnel or os.path.exists("/etc/systemd/system/wstunnel.service")) and wstunnel_prefix:
-                f.write(f"WSTUNNEL_CLI='{wstunnel_cli}'\n")
-                f.write(f"WSTUNNEL_URI='{wstunnel_uri}'\n")
-                f.write(f"WSTUNNEL_PREFIX='{wstunnel_prefix}'\n")
-                f.write(f"WSTUNNEL_PORT='{wstunnel_port}'\n")
+                f.write(f"WSTUNNEL_CLI={shlex.quote(str(wstunnel_cli))}\n")
+                f.write(f"WSTUNNEL_URI={shlex.quote(str(wstunnel_uri))}\n")
+                f.write(f"WSTUNNEL_PREFIX={shlex.quote(str(wstunnel_prefix))}\n")
+                f.write(f"WSTUNNEL_PORT={shlex.quote(str(wstunnel_port))}\n")
             if enable_zapret or os.path.exists("/etc/systemd/system/zapret-server.service"):
-                f.write(f"ZAPRET_INFO='{zapret_info}'\n")
+                f.write(f"ZAPRET_INFO={shlex.quote(str(zapret_info))}\n")
             if enable_naive or os.path.exists("/etc/systemd/system/caddy-naive.service"):
-                f.write(f"NAIVE_URI='{naive_uri}'\n")
-                f.write(f"NAIVE_PORT='{naive_port}'\n")
-                f.write(f"NAIVE_USER='{naive_user}'\n")
-                f.write(f"NAIVE_PASS='{naive_pass}'\n")
+                f.write(f"NAIVE_URI={shlex.quote(str(naive_uri))}\n")
+                f.write(f"NAIVE_PORT={shlex.quote(str(naive_port))}\n")
+                f.write(f"NAIVE_USER={shlex.quote(str(naive_user))}\n")
+                f.write(f"NAIVE_PASS={shlex.quote(str(naive_pass))}\n")
             if enable_dnstt or os.path.exists("/etc/systemd/system/dnstt-server.service"):
-                f.write(f"DNSTT_CLI='{dnstt_cli}'\n")
-                f.write(f"DNSTT_PORT='{dnstt_port}'\n")
-                f.write(f"DNSTT_DOMAIN='{dnstt_domain}'\n")
-                f.write(f"DNSTT_PUBKEY='{dnstt_pubkey}'\n")
+                f.write(f"DNSTT_CLI={shlex.quote(str(dnstt_cli))}\n")
+                f.write(f"DNSTT_PORT={shlex.quote(str(dnstt_port))}\n")
+                f.write(f"DNSTT_DOMAIN={shlex.quote(str(dnstt_domain))}\n")
+                f.write(f"DNSTT_PUBKEY={shlex.quote(str(dnstt_pubkey))}\n")
             if (enable_mieru or os.path.exists("/etc/systemd/system/mita.service")) and mieru_user and mieru_pass:
                 f.write(f"ENABLE_MIERU='1'\n")
                 f.write(f"MIERU_PORT={shlex.quote(mieru_port)}\n")
@@ -7948,15 +7996,17 @@ if not dry_run and (is_docker_env or os.path.isdir("/etc/dokploy/traefik/dynamic
         _vpn_yml_path.write_text("\n".join(_vpn_lines) + "\n", encoding="utf-8")
         print(f"  [OK] Маршруты Dokploy Traefik dynamic применены ({backend_name}:{xhttp_port} -> {_v_host}): {_vpn_yml_path}")
     except Exception as _e_dok:
-        pass
+        print(f"  [!] Ошибка реконсиляции Dokploy Traefik: {_e_dok}", file=sys.stderr)
 
 # Автоматическая реконсиляция Nginx для xHTTP (H2C proxy_pass и $badbot whitelist)
 if not dry_run and os.path.isfile("/etc/nginx/conf.d/01-main.conf"):
     try:
         nginx_reloaded = False
+        nginx_backups = {}
         norm_xhttp_path = f"/{xhttp_path.strip('/')}/"
         main_conf_p = Path("/etc/nginx/conf.d/01-main.conf")
         main_conf = main_conf_p.read_text(encoding="utf-8")
+        orig_main_conf = main_conf
 
         # 1. Заменяем устаревший grpc_pass на proxy_pass если он остался в 01-main.conf
         if "grpc_pass grpc://xray_xhttp_stream;" in main_conf:
@@ -7964,6 +8014,7 @@ if not dry_run and os.path.isfile("/etc/nginx/conf.d/01-main.conf"):
                 "grpc_read_timeout 1h;\n        grpc_send_timeout 1h;\n        grpc_socket_keepalive on;\n\n        grpc_set_header Host $http_host;\n        grpc_set_header X-Real-IP $ak_real_ip;\n        grpc_set_header X-Forwarded-For $ak_real_ip;\n        grpc_set_header X-Forwarded-Proto $scheme;\n\n        grpc_pass grpc://xray_xhttp_stream;",
                 "send_timeout 1h;\n        proxy_read_timeout 1h;\n        proxy_send_timeout 1h;\n        proxy_buffering off;\n        proxy_request_buffering off;\n        proxy_http_version 1.1;\n\n        proxy_set_header Host $http_host;\n        proxy_set_header X-Real-IP $ak_real_ip;\n        proxy_set_header X-Forwarded-For $ak_real_ip;\n        proxy_set_header X-Forwarded-Proto $scheme;\n\n        proxy_pass http://xray_xhttp_stream;"
             )
+            nginx_backups[main_conf_p] = orig_main_conf
             main_conf_p.write_text(main_conf, encoding="utf-8")
             nginx_reloaded = True
             print("  [OK] Nginx 01-main.conf: обновлен grpc_pass -> H2C proxy_pass")
@@ -7990,6 +8041,8 @@ if not dry_run and os.path.isfile("/etc/nginx/conf.d/01-main.conf"):
             )
             last_brace_idx = main_conf.rfind("}")
             if last_brace_idx != -1:
+                if main_conf_p not in nginx_backups:
+                    nginx_backups[main_conf_p] = orig_main_conf
                 main_conf = main_conf[:last_brace_idx] + xhttp_loc_block + main_conf[last_brace_idx:]
                 main_conf_p.write_text(main_conf, encoding="utf-8")
                 nginx_reloaded = True
@@ -7999,20 +8052,27 @@ if not dry_run and os.path.isfile("/etc/nginx/conf.d/01-main.conf"):
         nginx_conf_p = Path("/etc/nginx/nginx.conf")
         if nginx_conf_p.is_file():
             nginx_conf = nginx_conf_p.read_text(encoding="utf-8")
+            orig_nginx_conf = nginx_conf
             badbot_entry = f"~^1:[01]:{norm_xhttp_path} 0;"
             if badbot_entry not in nginx_conf and "$badbot {" in nginx_conf:
                 insert_pos = nginx_conf.find("$badbot {") + len("$badbot {")
                 nginx_conf = nginx_conf[:insert_pos] + f"\n        {badbot_entry}" + nginx_conf[insert_pos:]
+                nginx_backups[nginx_conf_p] = orig_nginx_conf
                 nginx_conf_p.write_text(nginx_conf, encoding="utf-8")
                 nginx_reloaded = True
                 print(f"  [OK] Nginx nginx.conf: путь {norm_xhttp_path} добавлен в whitelist карты $badbot")
 
         if nginx_reloaded:
             import subprocess
-            subprocess.run(["nginx", "-t"], check=False)
-            subprocess.run(["nginx", "-s", "reload"], check=False)
+            test_res = subprocess.run(["nginx", "-t"], check=False, capture_output=True, text=True)
+            if test_res.returncode == 0:
+                subprocess.run(["nginx", "-s", "reload"], check=False)
+            else:
+                for bpath, bcontent in nginx_backups.items():
+                    bpath.write_text(bcontent, encoding="utf-8")
+                print(f"  [!] nginx -t failed, changes rolled back: {test_res.stderr.strip()}", file=sys.stderr)
     except Exception as _e_ng:
-        pass
+        print(f"  [!] Ошибка реконсиляции Nginx: {_e_ng}", file=sys.stderr)
 
 conn.close()
 EOF_PYTHON_CONFIG
@@ -8109,18 +8169,17 @@ EOF_CLEAN_JSON
                     fi
                 fi
             fi
-            [ -n "$LATEST_TAG" ] || LATEST_TAG="v26.10.21"
+            [ -n "$LATEST_TAG" ] || LATEST_TAG="v26.12.22"
             CLEAN_LATEST="${LATEST_TAG#v}"
 
             if [ -z "$CURRENT_VER" ] || [ "$CURRENT_VER" != "$CLEAN_LATEST" ]; then
                 log "Обновление ядра Xray до последней версии ($CURRENT_VER -> $LATEST_TAG)..."
-                TMP_XRAY_DIR="/tmp/xray_update_$$"
-                mkdir -p "$TMP_XRAY_DIR"
+                TMP_XRAY_DIR="$(mktemp -d /tmp/xray_update.XXXXXX)"
                 XRAY_ZIP="$TMP_XRAY_DIR/xray.zip"
                 
                 DL_URL="https://github.com/XTLS/Xray-core/releases/download/${LATEST_TAG}/Xray-linux-${XRAY_ARCH}.zip"
                 if curl -fsSL --connect-timeout 15 "$DL_URL" -o "$XRAY_ZIP" 2>/dev/null; then
-                    python3 -c "import zipfile; zipfile.ZipFile('$XRAY_ZIP').extractall('$TMP_XRAY_DIR')" 2>/dev/null || true
+                    python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$XRAY_ZIP" "$TMP_XRAY_DIR" 2>/dev/null || true
                     if [ -f "$TMP_XRAY_DIR/xray" ]; then
                         chmod +x "$TMP_XRAY_DIR/xray"
                         if "$TMP_XRAY_DIR/xray" -version >/dev/null 2>&1; then
@@ -8176,7 +8235,7 @@ EOF_CLEAN_JSON
             fi
 
             if nginx -t >/dev/null 2>&1; then
-                systemctl reload nginx 2>/dev/null && ok "Nginx успешно применил конфигурацию (Zero Downtime reload)." || true
+                svc_reload nginx 2>/dev/null && ok "Nginx успешно применил конфигурацию (Zero Downtime reload)." || true
             fi
         fi
     fi

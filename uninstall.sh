@@ -164,8 +164,8 @@ acquire_stack_lock() {
         # Check if holder PID is dead (stale lock recovery)
         if [ -n "$holder_pid" ] && ! kill -0 "$holder_pid" 2>/dev/null; then
             if command -v flock >/dev/null 2>&1; then
-                echo "$$" > "$lock_path" 2>/dev/null || true
                 if flock -n "$VPN_STACK_LOCK_FD" 2>/dev/null; then
+                    echo "$$" > "$lock_path" 2>/dev/null || true
                     export VPN_STACK_LOCK_HELD_BY="$$"
                     export VPN_STACK_LOCK_ACTIVE_PATH="$lock_path"
                     _setup_lock_traps
@@ -1398,10 +1398,10 @@ parse_manifest_field() {
         val="$(jq -r ".${field} // empty" "$manifest" 2>/dev/null || true)"
     fi
     if [ -z "$val" ] && python3 -c "import sys" >/dev/null 2>&1; then
-        val="$(python3 -c "import json, sys; d=json.load(open('$manifest')); print(d.get('$field', ''))" 2>/dev/null || true)"
+        val="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get(sys.argv[2], ""))' "$manifest" "$field" 2>/dev/null || true)"
     fi
     if [ -z "$val" ] && python -c "import sys" >/dev/null 2>&1; then
-        val="$(python -c "import json, sys; d=json.load(open('$manifest')); print(d.get('$field', ''))" 2>/dev/null || true)"
+        val="$(python -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get(sys.argv[2], ""))' "$manifest" "$field" 2>/dev/null || true)"
     fi
     if [ -z "$val" ]; then
         val="$(grep "\"$field\":" "$manifest" 2>/dev/null | head -n1 | sed -E 's/.*:[[:space:]]*"?([^",]+)"?.*/\1/' || true)"
@@ -1666,7 +1666,13 @@ run_uninstall() {
         while iptables -D INPUT -p tcp --dport 443 -j ACCEPT 2>/dev/null; do :; done
         while iptables -t mangle -D FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null; do :; done
         while iptables -t mangle -D POSTROUTING -p tcp -m connbytes --connbytes 1:6 --connbytes-mode packets --connbytes-dir original -m mark ! --mark 0x40000000/0x40000000 -j NFQUEUE --queue-num 200 --queue-bypass 2>/dev/null; do :; done
-        while iptables -t nat -S PREROUTING 2>/dev/null | grep -E 'REDIRECT (--to-ports|-to-destination)' | grep -v 'DOCKER' | head -n1 | sed 's/^-A/-D/' | xargs -r -L1 iptables -t nat 2>/dev/null; do :; done
+        while true; do
+            local _nat_rule
+            _nat_rule="$(iptables -t nat -S PREROUTING 2>/dev/null | grep -E 'REDIRECT (--to-ports|-to-destination)' | grep -v 'DOCKER' | head -n1 | sed 's/^-A/-D/' || true)"
+            [ -n "$_nat_rule" ] || break
+            # shellcheck disable=SC2086
+            iptables -t nat $_nat_rule 2>/dev/null || break
+        done
     fi
     if command -v ip6tables >/dev/null 2>&1; then
         while ip6tables -D INPUT -p tcp --dport 80 -j ACCEPT 2>/dev/null; do :; done

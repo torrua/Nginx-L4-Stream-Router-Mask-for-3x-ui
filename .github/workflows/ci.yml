@@ -12,6 +12,9 @@ on:
       - '.github/workflows/**'
       - 'VERSION'
       - 'server-setup.env.example'
+      - 'components-manifest.json'
+      - 'compose/**'
+      - '.githooks/**'
   pull_request:
     branches: [ main ]
     paths:
@@ -23,6 +26,9 @@ on:
       - '.github/workflows/**'
       - 'VERSION'
       - 'server-setup.env.example'
+      - 'components-manifest.json'
+      - 'compose/**'
+      - '.githooks/**'
   workflow_dispatch:
 
 concurrency:

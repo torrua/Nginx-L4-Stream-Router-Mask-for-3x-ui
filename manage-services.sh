@@ -104,7 +104,7 @@ load_config_data_safe() {
             # Security check: forbid overwriting critical system environment variables
             local upper_key="${key^^}"
             case "$upper_key" in
-                PATH|LD_PRELOAD|LD_LIBRARY_PATH|LD_AUDIT|IFS|SHELL|EUID|UID|PPID|BASH_ENV|ENV|CDPATH|PYTHONPATH|PYTHONHOME|PROMPT_COMMAND|BASH_OPTS|SHELLOPTS|GLOBIGNORE|BASH_XTRACEFD)
+                PATH|LD_PRELOAD|LD_LIBRARY_PATH|LD_AUDIT|IFS|SHELL|EUID|UID|PPID|BASH_ENV|ENV|CDPATH|PYTHONPATH|PYTHONHOME|PROMPT_COMMAND|BASHOPTS|BASH_OPTS|SHELLOPTS|GLOBIGNORE|BASH_XTRACEFD)
                     echo "[ERROR] Security violation in $env_file line $line_no: overwriting critical system variable '$key' is forbidden!" >&2
                     return 1
                     ;;
@@ -316,8 +316,9 @@ generate_urlsafe_token() {
         token="$(tr -dc 'a-zA-Z0-9' < /dev/urandom 2>/dev/null | head -c "$nbytes" || true)"
     fi
     if [ -z "$token" ]; then
-        token="$(generate_secret_token 2>/dev/null | head -c "$nbytes")"
+        token="$(generate_secret_token 2>/dev/null | head -c "$nbytes" || true)"
     fi
+    [ -n "$token" ] || return 1
     printf '%s' "$token"
 }
 
@@ -325,14 +326,15 @@ generate_base64_token() {
     local nbytes="${1:-32}"
     local token=""
     if command -v openssl >/dev/null 2>&1; then
-        token="$(openssl rand -base64 "$nbytes" 2>/dev/null || true)"
+        token="$(openssl rand -base64 "$nbytes" 2>/dev/null | tr -d '\r\n' || true)"
     fi
     if [ -z "$token" ] && command -v python3 >/dev/null 2>&1; then
-        token="$(python3 -c "import secrets, base64, sys; print(base64.b64encode(secrets.token_bytes(int(sys.argv[1]))).decode())" "$nbytes" 2>/dev/null || true)"
+        token="$(python3 -c "import secrets, base64, sys; print(base64.b64encode(secrets.token_bytes(int(sys.argv[1]))).decode())" "$nbytes" 2>/dev/null | tr -d '\r\n' || true)"
     fi
     if [ -z "$token" ] && [ -r /dev/urandom ]; then
-        token="$(head -c "$nbytes" /dev/urandom 2>/dev/null | base64 2>/dev/null | tr -d '\n' || true)"
+        token="$(head -c "$nbytes" /dev/urandom 2>/dev/null | base64 2>/dev/null | tr -d '\r\n' || true)"
     fi
+    [ -n "$token" ] || return 1
     printf '%s' "$token"
 }
 
@@ -461,8 +463,8 @@ acquire_stack_lock() {
         # Check if holder PID is dead (stale lock recovery)
         if [ -n "$holder_pid" ] && ! kill -0 "$holder_pid" 2>/dev/null; then
             if command -v flock >/dev/null 2>&1; then
-                echo "$$" > "$lock_path" 2>/dev/null || true
                 if flock -n "$VPN_STACK_LOCK_FD" 2>/dev/null; then
+                    echo "$$" > "$lock_path" 2>/dev/null || true
                     export VPN_STACK_LOCK_HELD_BY="$$"
                     export VPN_STACK_LOCK_ACTIVE_PATH="$lock_path"
                     _setup_lock_traps
@@ -555,23 +557,24 @@ ensure_configs() {
         local m_key="${MASQUE_KEY_PATH:-/etc/ssl/certs/privkey.pem}"
 
         if command -v python3 >/dev/null 2>&1; then
-            python3 -c "
-import json
-with open('$masque_tpl', 'r', encoding='utf-8') as f:
+            python3 - "$masque_tpl" "$masque_cfg" "$m_port" "$m_user" "$m_pass" "$m_dom" "$m_cert" "$m_key" << 'EOF_MASQUE_CFG' 2>/dev/null || cp "$masque_tpl" "$masque_cfg"
+import json, sys
+tpl, cfg, m_port, m_user, m_pass, m_dom, m_cert, m_key = sys.argv[1:9]
+with open(tpl, 'r', encoding='utf-8') as f:
     data = json.load(f)
 for ib in data.get('inbounds', []):
     if ib.get('type') == 'masque':
-        ib['listen_port'] = int('$m_port')
+        ib['listen_port'] = int(m_port)
         if 'users' in ib and ib['users']:
-            ib['users'][0]['username'] = '$m_user'
-            ib['users'][0]['password'] = '$m_pass'
+            ib['users'][0]['username'] = m_user
+            ib['users'][0]['password'] = m_pass
         if 'tls' in ib:
-            ib['tls']['server_name'] = '$m_dom'
-            ib['tls']['certificate_path'] = '$m_cert'
-            ib['tls']['key_path'] = '$m_key'
-with open('$masque_cfg', 'w', encoding='utf-8') as f:
+            ib['tls']['server_name'] = m_dom
+            ib['tls']['certificate_path'] = m_cert
+            ib['tls']['key_path'] = m_key
+with open(cfg, 'w', encoding='utf-8') as f:
     json.dump(data, f, indent=2)
-" 2>/dev/null || cp "$masque_tpl" "$masque_cfg"
+EOF_MASQUE_CFG
         else
             sed -e "s|\"listen_port\": 8449|\"listen_port\": ${m_port}|g" \
                 -e "s|\"username\": \"client\"|\"username\": \"${m_user}\"|g" \

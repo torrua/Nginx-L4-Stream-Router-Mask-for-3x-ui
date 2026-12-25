@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import argparse
 import ast
-from concurrent.futures import ThreadPoolExecutor
 import os
 import re
 import shutil
@@ -196,7 +195,7 @@ def lint_output(target_name: str, content: str) -> list[str]:
 
     # 1. Embedded Python AST validation
     py_blocks = re.findall(
-        r"python3\s+-\s+<<\s*['\"]?([A-Za-z0-9_]+)['\"]?\s*\n(.*?)\n\s*\1",
+        r"(?:python3?|\"\$py_cmd\")\s+-\s+(?:\"\$@\"\s+)?<<\s*['\"]?([A-Za-z0-9_]+)['\"]?\s*\n(.*?)\n\s*\1",
         content,
         re.DOTALL,
     )

@@ -10,6 +10,8 @@
 #   - Official AmneziaWG protocol specifications (v3.1 / v2.0)
 # ==============================================================================
 
+from __future__ import annotations
+
 import sys
 import os
 import re
@@ -926,7 +928,7 @@ def add_client(
         table = load_clients_table()
         for item in table:
             if item.get("userData", {}).get("clientName") == client_name:
-                remove_client(client_name)
+                _remove_client_unlocked(client_name)
                 break
 
         client_ip = find_next_ip()
@@ -1101,59 +1103,62 @@ def add_client(
             "conf_content": conf_content if shred_privkey else None
         }
 
+def _remove_client_unlocked(client_name):
+    table = load_clients_table()
+    pubkey = None
+    canonical_name = None
+    new_table = []
+    for item in table:
+        c_name = item.get("userData", {}).get("clientName")
+        c_id = item.get("clientId")
+        if c_name == client_name or c_id == client_name:
+            pubkey = c_id
+            canonical_name = c_name
+        else:
+            new_table.append(item)
+
+    conf_text = read_backend_file(get_conf_path())
+    if not pubkey and conf_text:
+        m = re.search(r'# client:\s*' + re.escape(client_name) + r'\s*\n\[Peer\]\s*\nPublicKey\s*=\s*([^\s\n]+)', conf_text)
+        if m:
+            pubkey = m.group(1).strip()
+            canonical_name = client_name
+        elif is_valid_pubkey(client_name):
+            pubkey = client_name
+
+    if not canonical_name and is_valid_client_name(client_name):
+        canonical_name = client_name
+
+    save_clients_table(new_table)
+
+    if pubkey:
+        if EXEC_MODE == "container" and CONTAINER:
+            run_cmd(f"docker exec {CONTAINER} awg set awg0 peer {pubkey} remove 2>/dev/null || true")
+        else:
+            run_cmd(f"awg set awg0 peer {pubkey} remove 2>/dev/null || true")
+
+        if conf_text and pubkey in conf_text:
+            pattern = r'(?m)(?:# client:[^\n]*\n)?\[Peer\]\s*\nPublicKey\s*=\s*' + re.escape(pubkey) + r'[\s\S]*?(?=\n(?:# client:|\[Peer\]|$))'
+            content = re.sub(pattern, '', conf_text).strip() + "\n"
+            write_backend_file(get_conf_path(), content)
+
+    if canonical_name and is_valid_client_name(canonical_name):
+        for ext in (".conf", ".vpnuri", ".png", ".vpnuri.png", ".conf.png"):
+            f = (AWG_DIR / f"{canonical_name}{ext}").resolve()
+            try:
+                if f.is_relative_to(AWG_DIR.resolve()) and f.exists() and not f.is_symlink():
+                    f.unlink()
+            except Exception:
+                pass
+
+    return {"ok": True, "mode": EXEC_MODE, "status": "removed", "client": client_name}
+
 def remove_client(client_name):
     if not is_valid_identifier(client_name):
         return {"ok": False, "error": f"Invalid client identifier: '{client_name}'."}
 
     with file_lock("awg_config"):
-        table = load_clients_table()
-        pubkey = None
-        canonical_name = None
-        new_table = []
-        for item in table:
-            c_name = item.get("userData", {}).get("clientName")
-            c_id = item.get("clientId")
-            if c_name == client_name or c_id == client_name:
-                pubkey = c_id
-                canonical_name = c_name
-            else:
-                new_table.append(item)
-
-        conf_text = read_backend_file(get_conf_path())
-        if not pubkey and conf_text:
-            m = re.search(r'# client:\s*' + re.escape(client_name) + r'\s*\n\[Peer\]\s*\nPublicKey\s*=\s*([^\s\n]+)', conf_text)
-            if m:
-                pubkey = m.group(1).strip()
-                canonical_name = client_name
-            elif is_valid_pubkey(client_name):
-                pubkey = client_name
-
-        if not canonical_name and is_valid_client_name(client_name):
-            canonical_name = client_name
-
-        save_clients_table(new_table)
-
-        if pubkey:
-            if EXEC_MODE == "container" and CONTAINER:
-                run_cmd(f"docker exec {CONTAINER} awg set awg0 peer {pubkey} remove 2>/dev/null || true")
-            else:
-                run_cmd(f"awg set awg0 peer {pubkey} remove 2>/dev/null || true")
-
-            if conf_text and pubkey in conf_text:
-                pattern = r'(?m)(?:# client:[^\n]*\n)?\[Peer\]\s*\nPublicKey\s*=\s*' + re.escape(pubkey) + r'[\s\S]*?(?=\n(?:# client:|\[Peer\]|$))'
-                content = re.sub(pattern, '', conf_text).strip() + "\n"
-                write_backend_file(get_conf_path(), content)
-
-        if canonical_name and is_valid_client_name(canonical_name):
-            for ext in (".conf", ".vpnuri", ".png", ".vpnuri.png", ".conf.png"):
-                f = (AWG_DIR / f"{canonical_name}{ext}").resolve()
-                try:
-                    if f.is_relative_to(AWG_DIR.resolve()) and f.exists() and not f.is_symlink():
-                        f.unlink()
-                except Exception:
-                    pass
-
-        return {"ok": True, "mode": EXEC_MODE, "status": "removed", "client": client_name}
+        return _remove_client_unlocked(client_name)
 
 def block_client(client_name, reason="suspended"):
     if not is_valid_identifier(client_name):
@@ -1331,7 +1336,17 @@ def generate_single_qr(content: str, png_dest: Path | None = None) -> tuple[str,
 
     png_str = None
     if png_dest:
-        run_cmd(f"qrencode -s 6 -l M -o '{png_dest}' 2>/dev/null || true", input_data=content)
+        try:
+            subprocess.run(
+                ["qrencode", "-s", "6", "-l", "M", "-o", str(png_dest)],
+                input=content,
+                text=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+        except Exception:
+            pass
         if safe_exists(png_dest):
             png_str = str(png_dest)
 
@@ -1346,6 +1361,8 @@ def generate_single_qr(content: str, png_dest: Path | None = None) -> tuple[str,
 
 def show_qr(client_name: str, target_format: str = "all"):
     """Outputs QR code for client .vpnuri or .conf in dual formats (AmneziaWG .conf & AmneziaVPN vpn://)."""
+    if not is_valid_client_name(client_name):
+        return {"ok": False, "error": f"Invalid client name: '{client_name}'."}
     uri_file = AWG_DIR / f"{client_name}.vpnuri"
     conf_file = AWG_DIR / f"{client_name}.conf"
 
@@ -1375,7 +1392,17 @@ def show_qr(client_name: str, target_format: str = "all"):
     # Legacy PNG: if vpnuri exists, use it, else conf
     primary_content = vpnuri_content or conf_content
     if primary_content and shutil.which("qrencode"):
-        run_cmd(f"qrencode -s 6 -l M -o '{legacy_png_path}' 2>/dev/null || true", input_data=primary_content)
+        try:
+            subprocess.run(
+                ["qrencode", "-s", "6", "-l", "M", "-o", str(legacy_png_path)],
+                input=primary_content,
+                text=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+        except Exception:
+            pass
 
     # Assemble display ascii output based on requested format
     combined_ascii = ""

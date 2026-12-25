@@ -796,11 +796,11 @@ def smart_reconcile_inbound(port, protocol, tag, remark, default_settings, defau
 
     if not dry_run:
         update_fields = [
-            "protocol = ?", "tag = ?", "remark = ?", "settings = ?",
+            "port = ?", "protocol = ?", "tag = ?", "remark = ?", "settings = ?",
             "stream_settings = ?", "listen = ?", "sniffing = ?", "enable = ?"
         ]
         effective_enable = (0 if not enabled else cur_enable)
-        update_vals = [protocol, tag, final_remark, settings_json, stream_json, listen, sniffing_json, effective_enable]
+        update_vals = [port, protocol, tag, final_remark, settings_json, stream_json, listen, sniffing_json, effective_enable]
         if tr_col and tr_col in inb_cols:
             update_fields.append(f"{tr_col} = ?")
             update_vals.append(final_tr)

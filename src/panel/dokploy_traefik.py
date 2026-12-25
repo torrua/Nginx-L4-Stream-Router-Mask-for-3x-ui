@@ -51,6 +51,16 @@ def detect_dokploy_backend_host() -> str:
     return "3x-ui-dokploy"
 
 
+_SAFE_HOST_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def _validate_traefik_token(value: str, label: str) -> str:
+    v = (value or "").strip()
+    if not v or not _SAFE_HOST_RE.match(v):
+        raise ValueError(f"Invalid {label} for Traefik config: {value!r}")
+    return v
+
+
 def generate_traefik_dynamic_yaml(
     domain: str,
     panel_subdomain: str | None = None,
@@ -70,15 +80,18 @@ def generate_traefik_dynamic_yaml(
     classic_snis: list[str] | None = None,
     cert_resolver: str = "letsencrypt",
     backend_host: str = "host.docker.internal",
+    merge_default_snis: bool = False,
 ) -> str:
     """Generates Traefik dynamic configuration YAML string."""
     if backend_host in ("auto", None):
         backend_host = detect_dokploy_backend_host()
+    backend_host = _validate_traefik_token(backend_host, "backend_host")
+    cert_resolver = _validate_traefik_token(cert_resolver, "cert_resolver")
 
-    clean_domain = (domain or "example.com").strip().lower()
-    p_host = panel_subdomain or f"panel.{clean_domain}"
-    s_host = sub_subdomain or f"sub.{clean_domain}"
-    v_host = vless_subdomain or f"vless.{clean_domain}"
+    clean_domain = _validate_traefik_token((domain or "example.com").strip().lower(), "domain")
+    p_host = _validate_traefik_token(panel_subdomain or f"panel.{clean_domain}", "panel_subdomain")
+    s_host = _validate_traefik_token(sub_subdomain or f"sub.{clean_domain}", "sub_subdomain")
+    v_host = _validate_traefik_token(vless_subdomain or f"vless.{clean_domain}", "vless_subdomain")
 
     yaml_lines = [
         "# ==============================================================================",
@@ -165,7 +178,14 @@ def generate_traefik_dynamic_yaml(
             ])
         if enable_classic:
             default_snis = ["www.uni-frankfurt.de", "www.sap.com", "download.videolan.org", "www.siemens.com", "mirror.leaseweb.com"]
-            snis = classic_snis or default_snis
+            if merge_default_snis:
+                snis = list(default_snis)
+                for _s in (classic_snis or []):
+                    if _s not in snis:
+                        snis.append(_s)
+            else:
+                snis = classic_snis or default_snis
+            snis = [_validate_traefik_token(s, "classic_sni") for s in snis]
             classic_cond = " || ".join([f"HostSNI(`{s}`)" for s in snis])
             yaml_lines.extend([
                 "    reality-classic:",

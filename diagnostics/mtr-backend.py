@@ -193,6 +193,7 @@ def run_mtr(target_ip: str, count: int) -> dict:
                 "--",
                 target_ip,
             ]
+            proc2 = None
             try:
                 proc2 = subprocess.Popen(
                     fallback_cmd,
@@ -207,8 +208,20 @@ def run_mtr(target_ip: str, count: int) -> dict:
                 f_stdout, f_stderr = proc2.communicate(timeout=MTR_TIMEOUT)
                 if proc2.returncode == 0:
                     return {"success": True, "output": f_stdout or "", "error": ""}
+            except subprocess.TimeoutExpired:
+                if proc2:
+                    try:
+                        proc2.kill()
+                        proc2.communicate()
+                    except Exception:
+                        pass
+                return {"success": False, "error": "mtr fallback execution timed out", "output": ""}
             except Exception:
                 pass
+            finally:
+                if proc2:
+                    with _subproc_lock:
+                        _active_subprocesses.discard(proc2)
             return {"success": False, "error": f"mtr failed ({proc.returncode}): {stderr[:400]}", "output": stdout or ""}
 
         formatted_table = format_mtr_json(stdout, target_ip, count)
@@ -328,21 +341,35 @@ class DiagnosticsHandler(BaseHTTPRequestHandler):
             if "chunked" in te:
                 received = 0
                 max_bytes = 128 * 1024 * 1024
+                buf_size = 512 * 1024
                 try:
                     while received < max_bytes:
                         line = self.rfile.readline(64)
                         if not line:
                             break
                         chunk_sz = int(line.strip().split(b";")[0] or b"0", 16)
+                        if chunk_sz < 0:
+                            self._send_json(400, {"error": "Invalid chunk size"})
+                            return
                         if chunk_sz == 0:
                             self.rfile.read(2)
                             break
-                        to_read = min(chunk_sz, max_bytes - received)
-                        self.rfile.read(to_read)
-                        received += to_read
-                        if to_read < chunk_sz:
-                            self.rfile.read(chunk_sz - to_read)
+                        rem = chunk_sz
+                        while rem > 0 and received < max_bytes:
+                            step = min(buf_size, rem, max_bytes - received)
+                            data = self.rfile.read(step)
+                            if not data:
+                                rem = 0
+                                break
+                            received += len(data)
+                            rem -= len(data)
+                        if rem > 0:
+                            self._send_json(413, {"error": "Payload too large"})
+                            return
                         self.rfile.read(2)
+                except ValueError:
+                    self._send_json(400, {"error": "Malformed chunk header"})
+                    return
                 except Exception:
                     pass
             else:
@@ -364,14 +391,14 @@ class DiagnosticsHandler(BaseHTTPRequestHandler):
         # MTR Traceroute endpoint with concurrency and rate limits (T20)
         if path in ("/api/mtr", "/mtr") or path.endswith("/api/mtr"):
             raw_ip = self._client_ip()
-            if not rate_check(raw_ip):
-                self._send_json(429, {"error": "Rate limit exceeded. Please wait 60 seconds before running MTR again."})
-                return
-
             try:
                 target_ip = validate_ip(raw_ip)
             except ValueError as e:
                 self._send_json(400, {"error": str(e)})
+                return
+
+            if not rate_check(target_ip):
+                self._send_json(429, {"error": "Rate limit exceeded. Please wait 60 seconds before running MTR again."})
                 return
 
             with _active_lock:
@@ -472,8 +499,7 @@ def main():
                 log.warning("Could not unlink existing socket %s: %s", sock_path, e)
         server = UnixThreadingHTTPServer(sock_path, DiagnosticsHandler)
         try:
-            # Grant rw access to reverse proxy (nginx / www-data)
-            os.chmod(sock_path, 0o666)
+            # Grant rw access only to owner and reverse proxy group (nginx / www-data)
             import grp
             for grp_name in ("nginx", "www-data"):
                 try:
@@ -482,6 +508,7 @@ def main():
                     break
                 except (KeyError, PermissionError):
                     continue
+            os.chmod(sock_path, 0o660)
         except Exception as e:
             log.warning("Could not set socket permissions/ownership: %s", e)
         log.info("Diagnostics backend listening on Unix socket %s", sock_path)

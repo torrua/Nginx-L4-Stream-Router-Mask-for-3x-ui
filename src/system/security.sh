@@ -225,7 +225,7 @@ apply_ssh_configuration() {
 
     # 2. Обновляем базовый /etc/ssh/sshd_config с гарантией директивы Include
     if [ -f /etc/ssh/sshd_config ]; then
-        sed -i -E "s/^[#\s]*Port [0-9]+/Port ${target_port}/" /etc/ssh/sshd_config 2>/dev/null || true
+        sed -i -E "s/^[[:space:]]*Port[[:space:]]+[0-9]+/Port ${target_port}/" /etc/ssh/sshd_config 2>/dev/null || true
         if ! grep -q "^Include /etc/ssh/sshd_config.d/\*\.conf" /etc/ssh/sshd_config 2>/dev/null; then
             sed -i '1i Include /etc/ssh/sshd_config.d/*.conf' /etc/ssh/sshd_config 2>/dev/null || true
         fi
@@ -368,9 +368,9 @@ while true; do
             ufw delete allow "${ACTIVE_PORT}/tcp" >/dev/null 2>&1 || true
         fi
 
-        # 3. Обновляем Fail2ban
-        if [ -f /etc/fail2ban/jail.local ]; then
-            sed -i "s/port = .*/port = ${TARGET_PORT}/" /etc/fail2ban/jail.local 2>/dev/null || true
+        # 3. Обновляем Fail2ban (строго секцию sshd)
+        if [ -f /etc/fail2ban/jail.d/90-ssh-shield.local ]; then
+            sed -i -E "s/^[[:space:]]*port[[:space:]]*=.*/port = ${TARGET_PORT}/" /etc/fail2ban/jail.d/90-ssh-shield.local 2>/dev/null || true
             if command -v rc-service >/dev/null 2>&1; then
                 rc-service fail2ban reload 2>/dev/null || rc-service fail2ban restart 2>/dev/null || true
             else
@@ -453,7 +453,7 @@ finalize_ssh_transition() {
 
     # 2. Обновляем базовый /etc/ssh/sshd_config
     if [ -f /etc/ssh/sshd_config ]; then
-        sed -i -E "s/^[#\s]*Port [0-9]+/Port ${target_port}/" /etc/ssh/sshd_config 2>/dev/null || true
+        sed -i -E "s/^[[:space:]]*Port[[:space:]]+[0-9]+/Port ${target_port}/" /etc/ssh/sshd_config 2>/dev/null || true
     fi
 
     # 3. Валидация и перезагрузка sshd
@@ -467,9 +467,9 @@ finalize_ssh_transition() {
         ufw delete allow "${active_port}/tcp" >/dev/null 2>&1 || true
     fi
 
-    # 5. Обновляем Fail2ban
-    if [ -f /etc/fail2ban/jail.local ]; then
-        sed -i "s/port = .*/port = ${target_port}/" /etc/fail2ban/jail.local 2>/dev/null || true
+    # 5. Обновляем Fail2ban (строго секцию sshd)
+    if [ -f /etc/fail2ban/jail.d/90-ssh-shield.local ]; then
+        sed -i -E "s/^[[:space:]]*port[[:space:]]*=.*/port = ${target_port}/" /etc/fail2ban/jail.d/90-ssh-shield.local 2>/dev/null || true
         svc_reload fail2ban 2>/dev/null || svc_restart fail2ban 2>/dev/null || true
     fi
 
@@ -593,11 +593,10 @@ apply_fail2ban_configuration() {
 
     # Проверка фактических слушающих портов SSH
     if command -v sshd >/dev/null 2>&1; then
-        local detected_p
-        detected_p=$(sshd -T 2>/dev/null | awk '/^port / {print $2}' || true)
-        if [ -n "$detected_p" ] && [[ ! " ${ports_set[*]} " =~ " ${detected_p} " ]]; then
-            ports_set+=("$detected_p")
-        fi
+        local _dp
+        while IFS= read -r _dp; do
+            [ -n "$_dp" ] && [[ ! " ${ports_set[*]} " =~ " ${_dp} " ]] && ports_set+=("$_dp")
+        done < <(sshd -T 2>/dev/null | awk '/^port / {print $2}' || true)
     fi
 
     local port_str

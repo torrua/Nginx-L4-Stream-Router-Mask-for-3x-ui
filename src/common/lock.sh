@@ -123,8 +123,8 @@ acquire_stack_lock() {
         # Check if holder PID is dead (stale lock recovery)
         if [ -n "$holder_pid" ] && ! kill -0 "$holder_pid" 2>/dev/null; then
             if command -v flock >/dev/null 2>&1; then
-                echo "$$" > "$lock_path" 2>/dev/null || true
                 if flock -n "$VPN_STACK_LOCK_FD" 2>/dev/null; then
+                    echo "$$" > "$lock_path" 2>/dev/null || true
                     export VPN_STACK_LOCK_HELD_BY="$$"
                     export VPN_STACK_LOCK_ACTIVE_PATH="$lock_path"
                     _setup_lock_traps

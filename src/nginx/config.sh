@@ -5,19 +5,19 @@
         if command -v ensure_panel_path >/dev/null 2>&1; then
             ensure_panel_path || true
         fi
-        [ -n "${PANEL_PATH:-}" ] || PANEL_PATH="/panel-$(head /dev/urandom 2>/dev/null | tr -dc a-z0-9 | head -c 8 || echo "p${RANDOM}")/"
+        [ -n "${PANEL_PATH:-}" ] || PANEL_PATH="/panel-$(generate_secret_token | cut -c1-8)/"
     fi
     if [ -z "${DIAG_PATH:-}" ]; then
         if command -v ensure_diag_path >/dev/null 2>&1; then
             ensure_diag_path || true
         fi
-        [ -n "${DIAG_PATH:-}" ] || DIAG_PATH="/diag-$(head /dev/urandom 2>/dev/null | tr -dc a-z0-9 | head -c 8 || echo "d${RANDOM}")/"
+        [ -n "${DIAG_PATH:-}" ] || DIAG_PATH="/diag-$(generate_secret_token | cut -c1-8)/"
     fi
     if [ -z "${DIAG_TOKEN:-}" ]; then
-        DIAG_TOKEN="$(head /dev/urandom 2>/dev/null | tr -dc a-z0-9 | head -c 16 || echo "tok${RANDOM}")"
+        DIAG_TOKEN="$(generate_secret_token | cut -c1-16)" || die "Не удалось сгенерировать DIAG_TOKEN."
     fi
     if [ -z "${SUB_PATH:-}" ]; then
-        SUB_PATH="/sub-$(head /dev/urandom 2>/dev/null | tr -dc a-z0-9 | head -c 8 || echo "sub${RANDOM}")/"
+        SUB_PATH="/sub-$(generate_secret_token | cut -c1-8)/"
     fi
     if [ -z "${SUB_JSON_PATH:-}" ]; then
         SUB_JSON_PATH="${SUB_PATH}json/"
@@ -224,8 +224,8 @@ ${wstunnel_badbot_bypass}        ~^1:[01]:/dns-query 0;
 
     map "\$cookie_diag_key:\$arg_token" \$diag_auth {
         default 0;
-        "~^${DIAG_TOKEN}:" 1;
-        "~:${DIAG_TOKEN}\$" 1;
+        ${DIAG_TOKEN:+"~^${DIAG_TOKEN}:" 1;}
+        ${DIAG_TOKEN:+"~:${DIAG_TOKEN}\$" 1;}
     }
 
     limit_req_zone \$binary_remote_addr zone=bot:1m rate=4r/s;

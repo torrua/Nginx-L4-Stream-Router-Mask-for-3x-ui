@@ -77,7 +77,8 @@ backup_sqlite_db() {
 
     # 2. Secondary: sqlite3 CLI .backup command (atomic, WAL-safe)
     if [ "$backup_ok" -eq 0 ] && command -v sqlite3 >/dev/null 2>&1; then
-        if sqlite3 "$src" ".backup '$dst'" 2>/dev/null; then
+        local _esc_dst="${dst//\'/\'\'}"
+        if sqlite3 "$src" ".backup '${_esc_dst}'" 2>/dev/null; then
             if verify_sqlite_backup "$dst" "$py_cmd"; then
                 backup_ok=1
             fi
@@ -146,6 +147,21 @@ do_restore_rollback() {
         cp -a "$rollback_dir/mita_server_config.json" /etc/mita_server_config.json 2>/dev/null || rollback_failed=1
         chown mita:mita /etc/mita_server_config.json 2>/dev/null || true
     fi
+    if [ -f "$rollback_dir/AdGuardHome.yaml" ]; then
+        mkdir -p /opt/AdGuardHome 2>/dev/null || true
+        cp -a "$rollback_dir/AdGuardHome.yaml" /opt/AdGuardHome/AdGuardHome.yaml 2>/dev/null || rollback_failed=1
+    fi
+    for _rb_dir in sing-box shadowtls dnstt caddy wstunnel; do
+        if [ -d "$rollback_dir/etc_$_rb_dir" ]; then
+            mkdir -p "/etc/$_rb_dir" 2>/dev/null || true
+            cp -a "$rollback_dir/etc_$_rb_dir/." "/etc/$_rb_dir/" 2>/dev/null || rollback_failed=1
+        fi
+    done
+    [ -d "$rollback_dir/letsencrypt" ] && { mkdir -p /etc/letsencrypt 2>/dev/null || true; cp -a "$rollback_dir/letsencrypt/." /etc/letsencrypt/ 2>/dev/null || rollback_failed=1; }
+    [ -d "$rollback_dir/ssl_acme" ] && { mkdir -p /etc/ssl/acme 2>/dev/null || true; cp -a "$rollback_dir/ssl_acme/." /etc/ssl/acme/ 2>/dev/null || rollback_failed=1; }
+    [ -f "$rollback_dir/vpn_credentials.txt" ] && cp -a "$rollback_dir/vpn_credentials.txt" /root/vpn_credentials.txt 2>/dev/null || true
+    [ -f "$rollback_dir/server-setup.env" ] && cp -a "$rollback_dir/server-setup.env" /root/server-setup.env 2>/dev/null || true
+    [ -f "$rollback_dir/etc_server-setup.env" ] && cp -a "$rollback_dir/etc_server-setup.env" /etc/server-setup.env 2>/dev/null || true
 
     if command -v systemctl >/dev/null 2>&1; then
         systemctl daemon-reload 2>/dev/null || true
@@ -354,6 +370,15 @@ do_restore() {
     [ -d /etc/amnezia/amneziawg ] && cp -a /etc/amnezia/amneziawg "$rollback_dir/" 2>/dev/null || true
     [ -d /etc/mita ] && cp -a /etc/mita "$rollback_dir/" 2>/dev/null || true
     [ -f /etc/mita_server_config.json ] && cp -a /etc/mita_server_config.json "$rollback_dir/" 2>/dev/null || true
+    [ -f /opt/AdGuardHome/AdGuardHome.yaml ] && cp -a /opt/AdGuardHome/AdGuardHome.yaml "$rollback_dir/" 2>/dev/null || true
+    for _rb_dir in sing-box shadowtls dnstt caddy wstunnel; do
+        [ -d "/etc/$_rb_dir" ] && cp -a "/etc/$_rb_dir" "$rollback_dir/etc_$_rb_dir" 2>/dev/null || true
+    done
+    [ -d /etc/letsencrypt ] && cp -a /etc/letsencrypt "$rollback_dir/letsencrypt" 2>/dev/null || true
+    [ -d /etc/ssl/acme ] && cp -a /etc/ssl/acme "$rollback_dir/ssl_acme" 2>/dev/null || true
+    [ -f /root/vpn_credentials.txt ] && cp -a /root/vpn_credentials.txt "$rollback_dir/" 2>/dev/null || true
+    [ -f /root/server-setup.env ] && cp -a /root/server-setup.env "$rollback_dir/" 2>/dev/null || true
+    [ -f /etc/server-setup.env ] && cp -a /etc/server-setup.env "$rollback_dir/etc_server-setup.env" 2>/dev/null || true
 
     local staging
     staging=$(mktemp -d /tmp/vpn-restore-staging.XXXXXX) || die "Не удалось создать временный каталог для распаковки."
@@ -375,7 +400,7 @@ do_restore() {
 
     # 0.5 Проверка целостности SQLite перед наложением (T21.C03)
     if [ -f "$staging/db/x-ui.db" ]; then
-        if ! verify_sqlite_backup "$staging/db/x-ui.db" "$py_cmd"; then
+        if ! verify_sqlite_backup "$staging/db/x-ui.db"; then
             rm -rf "$staging"
             die "Ошибка: База данных в бэкапе x-ui.db повреждена (PRAGMA integrity_check failed)!"
         fi
@@ -616,7 +641,7 @@ audit_restore_archive() {
 
     # 2. Проверка SQLite базы (T21.C03)
     if [ -f "$staging/db/x-ui.db" ]; then
-        if ! verify_sqlite_backup "$staging/db/x-ui.db" "$py_cmd"; then
+        if ! verify_sqlite_backup "$staging/db/x-ui.db"; then
             rm -rf "$staging"
             die "Ошибка аудита: База данных x-ui.db в архиве повреждена (PRAGMA integrity_check failed)!"
         fi

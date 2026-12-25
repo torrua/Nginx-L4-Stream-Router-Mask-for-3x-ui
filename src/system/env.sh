@@ -111,7 +111,7 @@ ensure_diag_path() {
     fi
     DIAG_PATH="/${path}/"
     if [ -z "${DIAG_TOKEN:-}" ]; then
-        DIAG_TOKEN="$(head /dev/urandom 2>/dev/null | tr -dc a-z0-9 | head -c 16 || echo "tok${RANDOM}")"
+        DIAG_TOKEN="$(generate_secret_token | cut -c1-16)" || return 1
     fi
 }
 
@@ -127,7 +127,7 @@ rotate_secret_paths() {
     WSTUNNEL_PREFIX="/ws-${ws_token}/"
     AGH_CLIENT_ID="client-${client_token}"
     DIAG_PATH="/diag-${diag_token}/"
-    DIAG_TOKEN="$(head /dev/urandom 2>/dev/null | tr -dc a-z0-9 | head -c 16 || echo "tok${RANDOM}")"
+    DIAG_TOKEN="$(generate_secret_token | cut -c1-16)" || return 1
     AUTO_SETUP_3XUI=y
     LAST_COMPLETED_STEP=0
     RESUME_STEP=1
@@ -332,13 +332,13 @@ reconstruct_arrays_from_vars() {
     MASQUE_PORT="${MASQUE_PORT:-8449}"
     MASQUE_USER="${MASQUE_USER:-client}"
     if [ "$ENABLE_MASQUE" -eq 1 ] && [ -z "${MASQUE_PASSWORD:-}" ]; then
-        MASQUE_PASSWORD="$(head /dev/urandom 2>/dev/null | tr -dc A-Za-z0-9 | head -c 16 || echo "masque${RANDOM}")"
+        MASQUE_PASSWORD="$(generate_urlsafe_token 12)" || return 1
     fi
     _v="${ENABLE_SHADOWTLS:-n}"; if is_true "$_v"; then ENABLE_SHADOWTLS=1; else ENABLE_SHADOWTLS=0; fi
     SHADOWTLS_PORT="${SHADOWTLS_PORT:-8543}"
     SHADOWTLS_SNI="${SHADOWTLS_SNI:-gateway.icloud.com}"
     if [ "$ENABLE_SHADOWTLS" -eq 1 ] && [ -z "${SHADOWTLS_PASSWORD:-}" ]; then
-        SHADOWTLS_PASSWORD="$(head /dev/urandom 2>/dev/null | tr -dc A-Za-z0-9 | head -c 16 || echo "stls${RANDOM}")"
+        SHADOWTLS_PASSWORD="$(generate_urlsafe_token 12)" || return 1
     fi
     if [ "$ENABLE_SHADOWTLS" -eq 1 ] && [ "${ENABLE_WEB_STACK:-1}" -eq 1 ]; then
         ENABLE_SS2022=1
@@ -361,7 +361,7 @@ reconstruct_arrays_from_vars() {
     fi
     NAIVE_USER="${NAIVE_USER:-user}"
     if [ "$ENABLE_NAIVE" -eq 1 ] && [ -z "${NAIVE_PASS:-}" ]; then
-        NAIVE_PASS="$(head /dev/urandom 2>/dev/null | tr -dc A-Za-z0-9 | head -c 16 || echo "naive${RANDOM}")"
+        NAIVE_PASS="$(generate_urlsafe_token 12)" || return 1
     fi
     _v="${ENABLE_DNSTT:-n}"; if is_true "$_v"; then ENABLE_DNSTT=1; else ENABLE_DNSTT=0; fi
     DNSTT_PORT="${DNSTT_PORT:-53053}"
@@ -382,7 +382,7 @@ reconstruct_arrays_from_vars() {
     ensure_wstunnel_prefix || return 1
     WSTUNNEL_PORT="${WSTUNNEL_PORT:-8080}"
     if [ "$ENABLE_WSTUNNEL" -eq 1 ] && [ -z "${WSTUNNEL_SECRET:-}" ]; then
-        WSTUNNEL_SECRET="$(head /dev/urandom 2>/dev/null | tr -dc A-Za-z0-9 | head -c 16 || echo "wst${RANDOM}")"
+        WSTUNNEL_SECRET="$(generate_urlsafe_token 12)" || return 1
     fi
     _v="${ENABLE_MIERU:-n}"; if is_true "$_v"; then ENABLE_MIERU=1; else ENABLE_MIERU=0; fi
     MIERU_PORT_MODE="${MIERU_PORT_MODE:-single}"
@@ -398,11 +398,11 @@ reconstruct_arrays_from_vars() {
     esac
     MIERU_TRANSPORT="${MIERU_TRANSPORT:-BOTH}"
     if [ "$ENABLE_MIERU" -eq 1 ] && [ -z "${MIERU_USER:-}" ]; then
-        MIERU_USER="user-$(head /dev/urandom 2>/dev/null | tr -dc a-z0-9 | head -c 8 || echo "mieru${RANDOM}")"
+        MIERU_USER="user-$(generate_secret_token | cut -c1-8)" || return 1
     fi
     MIERU_USER="${MIERU_USER:-}"
     if [ "$ENABLE_MIERU" -eq 1 ] && [ -z "${MIERU_PASS:-}" ]; then
-        MIERU_PASS="$(head /dev/urandom 2>/dev/null | tr -dc A-Za-z0-9 | head -c 16 || echo "mieru${RANDOM}")"
+        MIERU_PASS="$(generate_urlsafe_token 12)" || return 1
     fi
     MIERU_PASS="${MIERU_PASS:-}"
     MIERU_MTU="${MIERU_MTU:-1400}"
@@ -545,7 +545,7 @@ save_session_state() {
     _save_xhttp_path="${_save_xhttp_path#/}"
     _save_xhttp_path="${_save_xhttp_path%/}"
     if [ -z "$_save_xhttp_path" ] || [ "$_save_xhttp_path" = "Stream-One-Path" ] || [[ "$_save_xhttp_path" == vless-* ]]; then
-        _save_xhttp_path="$(head /dev/urandom 2>/dev/null | tr -dc a-z0-9 | head -c 8 || echo "xh${RANDOM}")"
+        _save_xhttp_path="$(generate_secret_token | cut -c1-8)" || return 1
     fi
 
     if [ -n "${SERVER_PREFIX:-}" ] && [ "${SERVER_PREFIX,,}" = "auto" ]; then

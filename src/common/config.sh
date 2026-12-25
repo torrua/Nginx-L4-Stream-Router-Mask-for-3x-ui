@@ -67,7 +67,7 @@ load_config_data_safe() {
             # Security check: forbid overwriting critical system environment variables
             local upper_key="${key^^}"
             case "$upper_key" in
-                PATH|LD_PRELOAD|LD_LIBRARY_PATH|LD_AUDIT|IFS|SHELL|EUID|UID|PPID|BASH_ENV|ENV|CDPATH|PYTHONPATH|PYTHONHOME|PROMPT_COMMAND|BASH_OPTS|SHELLOPTS|GLOBIGNORE|BASH_XTRACEFD)
+                PATH|LD_PRELOAD|LD_LIBRARY_PATH|LD_AUDIT|IFS|SHELL|EUID|UID|PPID|BASH_ENV|ENV|CDPATH|PYTHONPATH|PYTHONHOME|PROMPT_COMMAND|BASHOPTS|BASH_OPTS|SHELLOPTS|GLOBIGNORE|BASH_XTRACEFD)
                     echo "[ERROR] Security violation in $env_file line $line_no: overwriting critical system variable '$key' is forbidden!" >&2
                     return 1
                     ;;

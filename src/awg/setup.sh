@@ -269,16 +269,25 @@ EOF_AWG_CRYPTO
     fi
     local awg_host="${AWG_SERVER_HOST:-${SERVER_PUBLIC_HOST:-}}"
 
+    _awg_sq() {
+        printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+    }
+    local q_awg_host q_awg_port q_sub_title q_server_prefix
+    q_awg_host="$(_awg_sq "${awg_host}")"
+    q_awg_port="$(_awg_sq "${awg_port}")"
+    q_sub_title="$(_awg_sq "${SUB_TITLE:-}")"
+    q_server_prefix="$(_awg_sq "${SERVER_PREFIX:-}")"
+
     # Запись скрипта-лаунчера
     cat << EOF_AWG_SH > "$awg_dir/manage-clients.sh"
 #!/bin/sh
 set -eu
 AWG_DIR="\${AWG_DIR:-/root/awg}"
 PYTHON_BIN="\$(command -v python3 2>/dev/null || echo /usr/bin/python3)"
-[ -n "${awg_host}" ] && export SERVER_PUBLIC_HOST="\${SERVER_PUBLIC_HOST:-${awg_host}}"
-[ -n "${awg_port}" ] && export SERVER_PORT="\${SERVER_PORT:-${awg_port}}"
-[ -n "${SUB_TITLE:-}" ] && export SUB_TITLE="\${SUB_TITLE:-${SUB_TITLE:-}}"
-[ -n "${SERVER_PREFIX:-}" ] && export SERVER_PREFIX="\${SERVER_PREFIX:-${SERVER_PREFIX:-}}"
+[ -n ${q_awg_host} ] && [ -z "\${SERVER_PUBLIC_HOST:-}" ] && export SERVER_PUBLIC_HOST=${q_awg_host}
+[ -n ${q_awg_port} ] && [ -z "\${SERVER_PORT:-}" ] && export SERVER_PORT=${q_awg_port}
+[ -n ${q_sub_title} ] && [ -z "\${SUB_TITLE:-}" ] && export SUB_TITLE=${q_sub_title}
+[ -n ${q_server_prefix} ] && [ -z "\${SERVER_PREFIX:-}" ] && export SERVER_PREFIX=${q_server_prefix}
 
 # Прямой запуск при наличии скомпилированного бинарника (Point 6)
 if [ -x "\$AWG_DIR/awg-mgr" ] && [ ! -L "\$AWG_DIR/awg-mgr" ]; then

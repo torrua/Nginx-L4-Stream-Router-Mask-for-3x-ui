@@ -50,7 +50,7 @@ chmod 600 /root/.ssh/authorized_keys
 # Если cloud-init заблокировал root оберткой command="echo Please login as...",
 # аккуратно снимаем ограничение, сохраняя сам публичный ключ:
 if grep -qE 'command=".*Please login as' /root/.ssh/authorized_keys 2>/dev/null; then
-    sed -i -E 's/^.*(ssh-[a-z0-9]+|ecdsa-[a-z0-9-]+)/\1/' /root/.ssh/authorized_keys
+    sed -i -E 's/^command="[^"]*Please login as[^"]*"([[:space:]]+|$)//' /root/.ssh/authorized_keys
     echo "  -> Снята cloud-init блокировка прямого входа root в authorized_keys."
 fi
 
@@ -99,25 +99,35 @@ EFFECTIVE_EXTRA_PORT="${ADDITIONAL_SSH_PORT:-${DETECTED_SSH_PORT:-}}"
     if [ -n "$EFFECTIVE_EXTRA_PORT" ] && [ "$EFFECTIVE_EXTRA_PORT" != "22" ]; then
         echo "Port ${EFFECTIVE_EXTRA_PORT}"
     fi
-    echo "PermitRootLogin prohibit-password"
-    echo "PasswordAuthentication no"
+    if [ -s /root/.ssh/authorized_keys ]; then
+        echo "PermitRootLogin prohibit-password"
+        echo "PasswordAuthentication no"
+    else
+        echo "[-] Внимание: /root/.ssh/authorized_keys пуст — PasswordAuthentication оставлен без изменений (anti-lockout)." >&2
+    fi
     echo "PubkeyAuthentication yes"
 } > "$SSH_PORTS_CONF"
 
 # Проверка корректности конфигурации sshd перед применением
+SSH_CONF_VALID=1
 if command -v sshd >/dev/null 2>&1; then
     if ! sshd -t 2>/dev/null; then
         echo "[-] Предупреждение: sshd -t выявил ошибку в конфигурации, откат 99-vps-ports.conf" >&2
         rm -f "$SSH_PORTS_CONF"
+        SSH_CONF_VALID=0
     fi
 fi
 
 # Перезапуск службы SSH с поддержкой systemd socket (Ubuntu 24+) и стандартного сервиса
-if systemctl is-active --quiet ssh.socket 2>/dev/null; then
-    systemctl daemon-reload
-    systemctl restart ssh.socket || true
+if [ "$SSH_CONF_VALID" -eq 1 ]; then
+    if systemctl is-active --quiet ssh.socket 2>/dev/null; then
+        systemctl daemon-reload
+        systemctl restart ssh.socket || true
+    fi
+    systemctl restart ssh 2>/dev/null || systemctl restart sshd 2>/dev/null || true
+else
+    echo "[-] Перезапуск sshd пропущен из-за ошибки конфигурации." >&2
 fi
-systemctl restart ssh 2>/dev/null || systemctl restart sshd 2>/dev/null || true
 
 echo "=========================================================="
 echo " [2/9] Отключение неиспользуемых фоновых демонов"

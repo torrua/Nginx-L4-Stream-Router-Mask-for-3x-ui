@@ -84,23 +84,24 @@ ensure_configs() {
         local m_key="${MASQUE_KEY_PATH:-/etc/ssl/certs/privkey.pem}"
 
         if command -v python3 >/dev/null 2>&1; then
-            python3 -c "
-import json
-with open('$masque_tpl', 'r', encoding='utf-8') as f:
+            python3 - "$masque_tpl" "$masque_cfg" "$m_port" "$m_user" "$m_pass" "$m_dom" "$m_cert" "$m_key" << 'EOF_MASQUE_CFG' 2>/dev/null || cp "$masque_tpl" "$masque_cfg"
+import json, sys
+tpl, cfg, m_port, m_user, m_pass, m_dom, m_cert, m_key = sys.argv[1:9]
+with open(tpl, 'r', encoding='utf-8') as f:
     data = json.load(f)
 for ib in data.get('inbounds', []):
     if ib.get('type') == 'masque':
-        ib['listen_port'] = int('$m_port')
+        ib['listen_port'] = int(m_port)
         if 'users' in ib and ib['users']:
-            ib['users'][0]['username'] = '$m_user'
-            ib['users'][0]['password'] = '$m_pass'
+            ib['users'][0]['username'] = m_user
+            ib['users'][0]['password'] = m_pass
         if 'tls' in ib:
-            ib['tls']['server_name'] = '$m_dom'
-            ib['tls']['certificate_path'] = '$m_cert'
-            ib['tls']['key_path'] = '$m_key'
-with open('$masque_cfg', 'w', encoding='utf-8') as f:
+            ib['tls']['server_name'] = m_dom
+            ib['tls']['certificate_path'] = m_cert
+            ib['tls']['key_path'] = m_key
+with open(cfg, 'w', encoding='utf-8') as f:
     json.dump(data, f, indent=2)
-" 2>/dev/null || cp "$masque_tpl" "$masque_cfg"
+EOF_MASQUE_CFG
         else
             sed -e "s|\"listen_port\": 8449|\"listen_port\": ${m_port}|g" \
                 -e "s|\"username\": \"client\"|\"username\": \"${m_user}\"|g" \

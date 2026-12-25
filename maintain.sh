@@ -4678,6 +4678,21 @@ unified_awg_random_trailers = awg_random_trailers_env
 obsolete_emails = []
 print(f"  [ЕДИНЫЙ КЛИЕНТ] Профиль: '{unified_email}' (привязка ко всем инбаундам, subId: {unified_sub_id[:6]}...)")
 
+def _normalize_str_list(val):
+    if isinstance(val, str):
+        s = val.strip()
+        return ([x.strip() for x in s.split(",") if x.strip()] if s else []), True
+    if isinstance(val, list) and any(isinstance(x, str) and "," in x for x in val):
+        flt = []
+        for x in val:
+            if isinstance(x, str):
+                flt.extend([i.strip() for i in x.split(",") if i.strip()])
+            else:
+                flt.append(x)
+        return flt, True
+    return val, False
+
+
 def smart_reconcile_inbound(port, protocol, tag, remark, default_settings, default_stream, listen="127.0.0.1", enabled=True):
     inb_cols = globals().get("inbounds_cols")
     if inb_cols is None:
@@ -5349,14 +5364,10 @@ def smart_reconcile_inbound(port, protocol, tag, remark, default_settings, defau
             if def_ext[0].get("fingerprint"):
                 ext_entry["fingerprint"] = def_ext[0]["fingerprint"]
             if def_ext[0].get("alpn"):
-                ext_alpn = def_ext[0]["alpn"]
-                if isinstance(ext_alpn, str):
-                    ext_alpn = [x.strip() for x in ext_alpn.split(",") if x.strip()] if ext_alpn.strip() else []
+                ext_alpn, _ = _normalize_str_list(def_ext[0]["alpn"])
                 ext_entry["alpn"] = ext_alpn
             if def_ext[0].get("pinnedPeerCertSha256"):
-                ext_pinned = def_ext[0]["pinnedPeerCertSha256"]
-                if isinstance(ext_pinned, str):
-                    ext_pinned = [x.strip() for x in ext_pinned.split(",") if x.strip()] if ext_pinned.strip() else []
+                ext_pinned, _ = _normalize_str_list(def_ext[0]["pinnedPeerCertSha256"])
                 ext_entry["pinnedPeerCertSha256"] = ext_pinned
 
         def_fp = def_ext[0].get("fingerprint") if (def_ext and isinstance(def_ext, list) and len(def_ext) > 0) else None
@@ -5392,19 +5403,15 @@ def smart_reconcile_inbound(port, protocol, tag, remark, default_settings, defau
         else:
             for ep in cur_ext:
                 if isinstance(ep, dict) and "alpn" in ep:
-                    if isinstance(ep["alpn"], str):
-                        val = ep["alpn"].strip()
-                        ep["alpn"] = [x.strip() for x in val.split(",") if x.strip()] if val else []
-                        repairs.append("исправлен тип alpn в externalProxy (string -> array)")
-                    elif isinstance(ep["alpn"], list) and any(isinstance(x, str) and "," in x for x in ep["alpn"]):
-                        flt = []
-                        for x in ep["alpn"]:
-                            if isinstance(x, str):
-                                flt.extend([i.strip() for i in x.split(",") if i.strip()])
-                            else:
-                                flt.append(x)
-                        ep["alpn"] = flt
-                        repairs.append("исправлен тип alpn в externalProxy (список нормализован)")
+                    new_alpn, changed = _normalize_str_list(ep["alpn"])
+                    if changed:
+                        was_str = isinstance(ep["alpn"], str)
+                        ep["alpn"] = new_alpn
+                        repairs.append(
+                            "исправлен тип alpn в externalProxy (string -> array)"
+                            if was_str
+                            else "исправлен тип alpn в externalProxy (список нормализован)"
+                        )
             target_stream["externalProxy"] = cur_ext
             preserved.append(f"externalProxy :{expected_ext_port}")
 
@@ -5412,30 +5419,11 @@ def smart_reconcile_inbound(port, protocol, tag, remark, default_settings, defau
     if "externalProxy" in target_stream and isinstance(target_stream["externalProxy"], list):
         for ep in target_stream["externalProxy"]:
             if isinstance(ep, dict):
-                if "alpn" in ep:
-                    if isinstance(ep["alpn"], str):
-                        val = ep["alpn"].strip()
-                        ep["alpn"] = [x.strip() for x in val.split(",") if x.strip()] if val else []
-                    elif isinstance(ep["alpn"], list) and any(isinstance(x, str) and "," in x for x in ep["alpn"]):
-                        flt = []
-                        for x in ep["alpn"]:
-                            if isinstance(x, str):
-                                flt.extend([i.strip() for i in x.split(",") if i.strip()])
-                            else:
-                                flt.append(x)
-                        ep["alpn"] = flt
-                if "pinnedPeerCertSha256" in ep:
-                    if isinstance(ep["pinnedPeerCertSha256"], str):
-                        val = ep["pinnedPeerCertSha256"].strip()
-                        ep["pinnedPeerCertSha256"] = [x.strip() for x in val.split(",") if x.strip()] if val else []
-                    elif isinstance(ep["pinnedPeerCertSha256"], list) and any(isinstance(x, str) and "," in x for x in ep["pinnedPeerCertSha256"]):
-                        flt = []
-                        for x in ep["pinnedPeerCertSha256"]:
-                            if isinstance(x, str):
-                                flt.extend([i.strip() for i in x.split(",") if i.strip()])
-                            else:
-                                flt.append(x)
-                        ep["pinnedPeerCertSha256"] = flt
+                for _field in ("alpn", "pinnedPeerCertSha256"):
+                    if _field in ep:
+                        new_val, changed = _normalize_str_list(ep[_field])
+                        if changed:
+                            ep[_field] = new_val
 
     # Для AmneziaWG/WireGuard в 3X-UI externalProxy сохраняется в settings для генерации клиентских Endpoint
     if protocol in ("amneziawg", "wireguard"):

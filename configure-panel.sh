@@ -4132,7 +4132,7 @@ EOF_HELP
 
     # Захват блокировки для изменяющих операций (T07)
     if [ "$DRY_RUN" -eq 0 ]; then
-        acquire_stack_lock "${VPN_STACK_LOCK_TIMEOUT:-10}" "configure-panel" || exit $?
+        acquire_stack_lock "${VPN_STACK_LOCK_TIMEOUT:-10}" "configure-panel" || return $?
     fi
 
     # Поиск конфигурационного файла (.env)
@@ -6366,6 +6366,21 @@ unified_awg_random_trailers = awg_random_trailers_env
 obsolete_emails = []
 print(f"  [ЕДИНЫЙ КЛИЕНТ] Профиль: '{unified_email}' (привязка ко всем инбаундам, subId: {unified_sub_id[:6]}...)")
 
+def _normalize_str_list(val):
+    if isinstance(val, str):
+        s = val.strip()
+        return ([x.strip() for x in s.split(",") if x.strip()] if s else []), True
+    if isinstance(val, list) and any(isinstance(x, str) and "," in x for x in val):
+        flt = []
+        for x in val:
+            if isinstance(x, str):
+                flt.extend([i.strip() for i in x.split(",") if i.strip()])
+            else:
+                flt.append(x)
+        return flt, True
+    return val, False
+
+
 def smart_reconcile_inbound(port, protocol, tag, remark, default_settings, default_stream, listen="127.0.0.1", enabled=True):
     inb_cols = globals().get("inbounds_cols")
     if inb_cols is None:
@@ -7037,14 +7052,10 @@ def smart_reconcile_inbound(port, protocol, tag, remark, default_settings, defau
             if def_ext[0].get("fingerprint"):
                 ext_entry["fingerprint"] = def_ext[0]["fingerprint"]
             if def_ext[0].get("alpn"):
-                ext_alpn = def_ext[0]["alpn"]
-                if isinstance(ext_alpn, str):
-                    ext_alpn = [x.strip() for x in ext_alpn.split(",") if x.strip()] if ext_alpn.strip() else []
+                ext_alpn, _ = _normalize_str_list(def_ext[0]["alpn"])
                 ext_entry["alpn"] = ext_alpn
             if def_ext[0].get("pinnedPeerCertSha256"):
-                ext_pinned = def_ext[0]["pinnedPeerCertSha256"]
-                if isinstance(ext_pinned, str):
-                    ext_pinned = [x.strip() for x in ext_pinned.split(",") if x.strip()] if ext_pinned.strip() else []
+                ext_pinned, _ = _normalize_str_list(def_ext[0]["pinnedPeerCertSha256"])
                 ext_entry["pinnedPeerCertSha256"] = ext_pinned
 
         def_fp = def_ext[0].get("fingerprint") if (def_ext and isinstance(def_ext, list) and len(def_ext) > 0) else None
@@ -7080,19 +7091,15 @@ def smart_reconcile_inbound(port, protocol, tag, remark, default_settings, defau
         else:
             for ep in cur_ext:
                 if isinstance(ep, dict) and "alpn" in ep:
-                    if isinstance(ep["alpn"], str):
-                        val = ep["alpn"].strip()
-                        ep["alpn"] = [x.strip() for x in val.split(",") if x.strip()] if val else []
-                        repairs.append("исправлен тип alpn в externalProxy (string -> array)")
-                    elif isinstance(ep["alpn"], list) and any(isinstance(x, str) and "," in x for x in ep["alpn"]):
-                        flt = []
-                        for x in ep["alpn"]:
-                            if isinstance(x, str):
-                                flt.extend([i.strip() for i in x.split(",") if i.strip()])
-                            else:
-                                flt.append(x)
-                        ep["alpn"] = flt
-                        repairs.append("исправлен тип alpn в externalProxy (список нормализован)")
+                    new_alpn, changed = _normalize_str_list(ep["alpn"])
+                    if changed:
+                        was_str = isinstance(ep["alpn"], str)
+                        ep["alpn"] = new_alpn
+                        repairs.append(
+                            "исправлен тип alpn в externalProxy (string -> array)"
+                            if was_str
+                            else "исправлен тип alpn в externalProxy (список нормализован)"
+                        )
             target_stream["externalProxy"] = cur_ext
             preserved.append(f"externalProxy :{expected_ext_port}")
 
@@ -7100,30 +7107,11 @@ def smart_reconcile_inbound(port, protocol, tag, remark, default_settings, defau
     if "externalProxy" in target_stream and isinstance(target_stream["externalProxy"], list):
         for ep in target_stream["externalProxy"]:
             if isinstance(ep, dict):
-                if "alpn" in ep:
-                    if isinstance(ep["alpn"], str):
-                        val = ep["alpn"].strip()
-                        ep["alpn"] = [x.strip() for x in val.split(",") if x.strip()] if val else []
-                    elif isinstance(ep["alpn"], list) and any(isinstance(x, str) and "," in x for x in ep["alpn"]):
-                        flt = []
-                        for x in ep["alpn"]:
-                            if isinstance(x, str):
-                                flt.extend([i.strip() for i in x.split(",") if i.strip()])
-                            else:
-                                flt.append(x)
-                        ep["alpn"] = flt
-                if "pinnedPeerCertSha256" in ep:
-                    if isinstance(ep["pinnedPeerCertSha256"], str):
-                        val = ep["pinnedPeerCertSha256"].strip()
-                        ep["pinnedPeerCertSha256"] = [x.strip() for x in val.split(",") if x.strip()] if val else []
-                    elif isinstance(ep["pinnedPeerCertSha256"], list) and any(isinstance(x, str) and "," in x for x in ep["pinnedPeerCertSha256"]):
-                        flt = []
-                        for x in ep["pinnedPeerCertSha256"]:
-                            if isinstance(x, str):
-                                flt.extend([i.strip() for i in x.split(",") if i.strip()])
-                            else:
-                                flt.append(x)
-                        ep["pinnedPeerCertSha256"] = flt
+                for _field in ("alpn", "pinnedPeerCertSha256"):
+                    if _field in ep:
+                        new_val, changed = _normalize_str_list(ep[_field])
+                        if changed:
+                            ep[_field] = new_val
 
     # Для AmneziaWG/WireGuard в 3X-UI externalProxy сохраняется в settings для генерации клиентских Endpoint
     if protocol in ("amneziawg", "wireguard"):
@@ -8100,11 +8088,14 @@ EOF_PYTHON_CONFIG
                 [ -n "${ADMIN_USERNAME:-}" ] && xui_user_args+=("-username" "$ADMIN_USERNAME")
                 [ -n "${ADMIN_PASSWORD:-}" ] && xui_user_args+=("-password" "$ADMIN_PASSWORD")
                 log "Синхронизация учетных данных администратора через '$XUI_BIN setting' (bcrypt)..."
-                if "$XUI_BIN" setting "${xui_user_args[@]}" >/tmp/xui_setting.log 2>&1; then
+                local _xui_set_log
+                _xui_set_log="$(mktemp /tmp/xui_setting.XXXXXX)"
+                if "$XUI_BIN" setting "${xui_user_args[@]}" >"$_xui_set_log" 2>&1; then
                     ok "Учетные данные администратора успешно синхронизированы в 3X-UI (bcrypt)!"
                 else
-                    warn "Предупреждение при вызове '$XUI_BIN setting': $(cat /tmp/xui_setting.log 2>/dev/null)"
+                    warn "Предупреждение при вызове '$XUI_BIN setting': $(cat "$_xui_set_log" 2>/dev/null)"
                 fi
+                rm -f "$_xui_set_log" 2>/dev/null || true
             fi
         fi
 
@@ -8360,6 +8351,9 @@ EOF_CLEAN_JSON
     if [ "$DRY_RUN" -eq 0 ]; then
         CRED_FILE="/root/vpn_credentials.txt"
         if [ -n "${ADMIN_PASSWORD:-}" ]; then
+            local _old_umask
+            _old_umask="$(umask)"
+            umask 077
             cat << EOF_CRED > "$CRED_FILE"
 =====================================================================
 УЧЕТНЫЕ ДАННЫЕ ПАНЕЛИ И СЕРВИСОВ 3X-UI
@@ -8385,7 +8379,8 @@ $([ -n "${UNIFIED_VLESS_ENKEY:-}" ] && echo "VLESS xHTTP EnKey:     ${UNIFIED_VL
 $([ -n "${UNIFIED_AWG_HPK:-}" ] && echo "AmneziaWG v3.1 HPK:    ${UNIFIED_AWG_HPK} (UDP :${UNIFIED_AWG_PORT:-8443})")
 $([ -n "${SS2022_URI:-}" ] && printf "Shadowsocks 2022:       %s\n" "${SS2022_URI}")
 $([ -n "${TUIC_URI:-}" ] && printf "TUIC v5 (QUIC+BBR):     %s\n" "${TUIC_URI}")
-$([ -n "${MTPROTO_TG_URI:-}" ] && printf "Telegram MTProxy (Клиент): %s\nMTProxy Web Link:          %s\nMTProxy FakeTLS Secret:    %s\n$([ -n "${MTPROTO_BOT_SECRET:-}" ] && printf "MTProxy Key для @MTProxybot: %s (ВНИМАНИЕ: боту передавать строго эти 32 символа! Ссылку от бота клиентам не давать)\n" "${MTPROTO_BOT_SECRET}")" "${MTPROTO_TG_URI}" "${MTPROTO_HTTPS_URI}" "${MTPROTO_SECRET:-}")
+$([ -n "${MTPROTO_TG_URI:-}" ] && printf "Telegram MTProxy (Клиент): %s\nMTProxy Web Link:          %s\nMTProxy FakeTLS Secret:    %s\n" "${MTPROTO_TG_URI}" "${MTPROTO_HTTPS_URI}" "${MTPROTO_SECRET:-}")
+$([ -n "${MTPROTO_TG_URI:-}" ] && [ -n "${MTPROTO_BOT_SECRET:-}" ] && printf "MTProxy Key для @MTProxybot: %s (ВНИМАНИЕ: боту передавать строго эти 32 символа! Ссылку от бота клиентам не давать)\n" "${MTPROTO_BOT_SECRET}")
 $([ -n "${MASQUE_URI:-}" ] && printf "MASQUE (RFC 9484):       %s\n" "${MASQUE_URI}")
 $([ -n "${SHADOWTLS_URI:-}" ] && printf "ShadowTLS v4:            %s\nShadowTLS + SS-2022:     %s\n" "${SHADOWTLS_URI}" "${SS_SHADOWTLS_URI}")
 $([ -n "${WSTUNNEL_CLI:-}" ] && printf "Wstunnel Client CLI:     %s\n" "${WSTUNNEL_CLI}")
@@ -8416,6 +8411,7 @@ EOF_CRED
 EOF_SSL_WARN_CRED
             fi
             echo -e "  - ${BOLD}Файл с паролями:${NC}        ${CYAN}$CRED_FILE${NC} (chmod 600)"
+            umask "$_old_umask"
         elif [ -f "$CRED_FILE" ]; then
             if [ "${HAS_SELF_SIGNED_CERTS:-0}" -eq 1 ] || [ -f /etc/nginx/.self_signed_warning ]; then
                 if ! grep -q "САМОПОДПИСАННЫЙ SSL-СЕРТИФИКАТ" "$CRED_FILE" 2>/dev/null; then

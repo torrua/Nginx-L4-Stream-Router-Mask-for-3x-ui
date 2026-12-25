@@ -197,7 +197,7 @@ EOF_HELP
 
     # Захват блокировки для изменяющих операций (T07)
     if [ "$DRY_RUN" -eq 0 ]; then
-        acquire_stack_lock "${VPN_STACK_LOCK_TIMEOUT:-10}" "configure-panel" || exit $?
+        acquire_stack_lock "${VPN_STACK_LOCK_TIMEOUT:-10}" "configure-panel" || return $?
     fi
 
     # Поиск конфигурационного файла (.env)
@@ -631,11 +631,14 @@ EOF_PYTHON_CONFIG
                 [ -n "${ADMIN_USERNAME:-}" ] && xui_user_args+=("-username" "$ADMIN_USERNAME")
                 [ -n "${ADMIN_PASSWORD:-}" ] && xui_user_args+=("-password" "$ADMIN_PASSWORD")
                 log "Синхронизация учетных данных администратора через '$XUI_BIN setting' (bcrypt)..."
-                if "$XUI_BIN" setting "${xui_user_args[@]}" >/tmp/xui_setting.log 2>&1; then
+                local _xui_set_log
+                _xui_set_log="$(mktemp /tmp/xui_setting.XXXXXX)"
+                if "$XUI_BIN" setting "${xui_user_args[@]}" >"$_xui_set_log" 2>&1; then
                     ok "Учетные данные администратора успешно синхронизированы в 3X-UI (bcrypt)!"
                 else
-                    warn "Предупреждение при вызове '$XUI_BIN setting': $(cat /tmp/xui_setting.log 2>/dev/null)"
+                    warn "Предупреждение при вызове '$XUI_BIN setting': $(cat "$_xui_set_log" 2>/dev/null)"
                 fi
+                rm -f "$_xui_set_log" 2>/dev/null || true
             fi
         fi
 
@@ -891,6 +894,9 @@ EOF_CLEAN_JSON
     if [ "$DRY_RUN" -eq 0 ]; then
         CRED_FILE="/root/vpn_credentials.txt"
         if [ -n "${ADMIN_PASSWORD:-}" ]; then
+            local _old_umask
+            _old_umask="$(umask)"
+            umask 077
             cat << EOF_CRED > "$CRED_FILE"
 =====================================================================
 УЧЕТНЫЕ ДАННЫЕ ПАНЕЛИ И СЕРВИСОВ 3X-UI
@@ -916,7 +922,8 @@ $([ -n "${UNIFIED_VLESS_ENKEY:-}" ] && echo "VLESS xHTTP EnKey:     ${UNIFIED_VL
 $([ -n "${UNIFIED_AWG_HPK:-}" ] && echo "AmneziaWG v3.1 HPK:    ${UNIFIED_AWG_HPK} (UDP :${UNIFIED_AWG_PORT:-8443})")
 $([ -n "${SS2022_URI:-}" ] && printf "Shadowsocks 2022:       %s\n" "${SS2022_URI}")
 $([ -n "${TUIC_URI:-}" ] && printf "TUIC v5 (QUIC+BBR):     %s\n" "${TUIC_URI}")
-$([ -n "${MTPROTO_TG_URI:-}" ] && printf "Telegram MTProxy (Клиент): %s\nMTProxy Web Link:          %s\nMTProxy FakeTLS Secret:    %s\n$([ -n "${MTPROTO_BOT_SECRET:-}" ] && printf "MTProxy Key для @MTProxybot: %s (ВНИМАНИЕ: боту передавать строго эти 32 символа! Ссылку от бота клиентам не давать)\n" "${MTPROTO_BOT_SECRET}")" "${MTPROTO_TG_URI}" "${MTPROTO_HTTPS_URI}" "${MTPROTO_SECRET:-}")
+$([ -n "${MTPROTO_TG_URI:-}" ] && printf "Telegram MTProxy (Клиент): %s\nMTProxy Web Link:          %s\nMTProxy FakeTLS Secret:    %s\n" "${MTPROTO_TG_URI}" "${MTPROTO_HTTPS_URI}" "${MTPROTO_SECRET:-}")
+$([ -n "${MTPROTO_TG_URI:-}" ] && [ -n "${MTPROTO_BOT_SECRET:-}" ] && printf "MTProxy Key для @MTProxybot: %s (ВНИМАНИЕ: боту передавать строго эти 32 символа! Ссылку от бота клиентам не давать)\n" "${MTPROTO_BOT_SECRET}")
 $([ -n "${MASQUE_URI:-}" ] && printf "MASQUE (RFC 9484):       %s\n" "${MASQUE_URI}")
 $([ -n "${SHADOWTLS_URI:-}" ] && printf "ShadowTLS v4:            %s\nShadowTLS + SS-2022:     %s\n" "${SHADOWTLS_URI}" "${SS_SHADOWTLS_URI}")
 $([ -n "${WSTUNNEL_CLI:-}" ] && printf "Wstunnel Client CLI:     %s\n" "${WSTUNNEL_CLI}")
@@ -947,6 +954,7 @@ EOF_CRED
 EOF_SSL_WARN_CRED
             fi
             echo -e "  - ${BOLD}Файл с паролями:${NC}        ${CYAN}$CRED_FILE${NC} (chmod 600)"
+            umask "$_old_umask"
         elif [ -f "$CRED_FILE" ]; then
             if [ "${HAS_SELF_SIGNED_CERTS:-0}" -eq 1 ] || [ -f /etc/nginx/.self_signed_warning ]; then
                 if ! grep -q "САМОПОДПИСАННЫЙ SSL-СЕРТИФИКАТ" "$CRED_FILE" 2>/dev/null; then

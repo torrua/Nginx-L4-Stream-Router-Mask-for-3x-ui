@@ -72,8 +72,8 @@ jobs:
 
       - name: Validate Bash syntax with bash -n
         run: |
-          echo "=== Проверка синтаксиса bash для всех shell-скриптов ==="
-          find . -maxdepth 4 -name "*.sh" -type f | while read -r script; do
+          echo "=== Проверка синтаксиса bash для всех отслеживаемых shell-скриптов ==="
+          git ls-files '*.sh' | while read -r script; do
             echo "Checking syntax: $script"
             bash -n "$script" || exit 1
           done

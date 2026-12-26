@@ -717,14 +717,7 @@ setup_dnstt_service() {
             "$dnstt_bin" -gen-key -privkey-file /etc/dnstt/server.key -pubkey-file /etc/dnstt/server.pub >/dev/null 2>&1 || true
         fi
         if [ ! -f /etc/dnstt/server.key ] || [ ! -f /etc/dnstt/server.pub ]; then
-            python3 - /etc/dnstt/server.key /etc/dnstt/server.pub << 'EOF_DNSTT_KEY' >/dev/null 2>&1 || true
-try:
-    from src.common.crypto_engine import generate_dnstt_keypair
-except ImportError:
-    try:
-        from common.crypto_engine import generate_dnstt_keypair
-    except ImportError:
-        pass
+            python3 -I - /etc/dnstt/server.key /etc/dnstt/server.pub << 'EOF_DNSTT_KEY' >/dev/null 2>&1 || true
 # @include "common/crypto_engine.py"
 import sys
 key_file, pub_file = sys.argv[1], sys.argv[2]

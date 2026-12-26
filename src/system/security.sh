@@ -712,24 +712,31 @@ setup_vpn_diagnostics() {
 
     mkdir -p "$diag_dir" "$bin_dir" 2>/dev/null || true
 
-    local src_diag="${SCRIPT_DIR:-.}/diagnostics"
-    if [ ! -d "$src_diag" ]; then
-        for cand in ./diagnostics /root/diagnostics; do
-            if [ -d "$cand" ]; then
-                src_diag="$cand"
-                break
+    local src_diag="" _diag_cand=""
+    for _diag_cand in "${SCRIPT_DIR:+${SCRIPT_DIR}/diagnostics}" "/root/diagnostics"; do
+        [ -n "$_diag_cand" ] && [ -d "$_diag_cand" ] && [ ! -L "$_diag_cand" ] || continue
+        if [ "${EUID:-$(id -u)}" -eq 0 ]; then
+            [[ "$_diag_cand" == /* ]] || continue
+            [ "$(stat -c '%u' "$_diag_cand" 2>/dev/null)" = "0" ] || continue
+            [[ ! "$(stat -c '%a' "$_diag_cand" 2>/dev/null)" =~ [2367]$ ]] || continue
+            [[ ! "$(stat -c '%a' "$_diag_cand" 2>/dev/null)" =~ [2367][0-7]$ ]] || continue
+        fi
+        src_diag="$_diag_cand"
+        break
+    done
+
+    if [ -n "$src_diag" ] && [ -d "$src_diag" ]; then
+        for _df in index.html speedtest.js speedtest_worker.js; do
+            if [ -f "$src_diag/$_df" ] && [ ! -L "$src_diag/$_df" ]; then
+                cp -f -- "$src_diag/$_df" "$diag_dir/$_df" 2>/dev/null || true
             fi
         done
-    fi
-
-    if [ -d "$src_diag" ]; then
-        cp -a "$src_diag/index.html" "$diag_dir/" 2>/dev/null || true
-        cp -a "$src_diag/speedtest.js" "$diag_dir/" 2>/dev/null || true
-        cp -a "$src_diag/speedtest_worker.js" "$diag_dir/" 2>/dev/null || true
-        cp -a "$src_diag/mtr-backend.py" "$bin_dir/" 2>/dev/null || true
-        if ! is_openrc; then
+        if [ -f "$src_diag/mtr-backend.py" ] && [ ! -L "$src_diag/mtr-backend.py" ]; then
+            cp -f -- "$src_diag/mtr-backend.py" "$bin_dir/mtr-backend.py" 2>/dev/null || true
+        fi
+        if ! is_openrc && [ -f "$src_diag/vpn-diagnostics.service" ] && [ ! -L "$src_diag/vpn-diagnostics.service" ]; then
             mkdir -p /etc/systemd/system 2>/dev/null || true
-            cp -a "$src_diag/vpn-diagnostics.service" "$svc_file" 2>/dev/null || true
+            cp -f -- "$src_diag/vpn-diagnostics.service" "$svc_file" 2>/dev/null || true
         fi
     fi
 

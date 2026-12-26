@@ -745,19 +745,27 @@ cmd_dokploy_traefik() {
     load_config_data_safe "$ENV_FILE" 2>/dev/null || true
     local py_script="${SCRIPT_DIR}/src/panel/dokploy_traefik.py"
     [ -f "$py_script" ] || py_script="${SCRIPT_DIR}/dokploy_traefik.py"
+    local _py_script_ok=0
+    if [ -f "$py_script" ] && [ ! -L "$py_script" ]; then
+        local _py_dir
+        _py_dir="$(dirname "$py_script")"
+        if [ "${EUID:-$(id -u)}" -ne 0 ] || ( [[ "$py_script" == /* ]] && [ "$(stat -c '%u' "$py_script" 2>/dev/null)" = "0" ] && [ "$(stat -c '%u' "$_py_dir" 2>/dev/null)" = "0" ] && [[ ! "$(stat -c '%a' "$py_script" 2>/dev/null)" =~ [2367]$ ]] && [[ ! "$(stat -c '%a' "$py_script" 2>/dev/null)" =~ [2367][0-7]$ ]] && [[ ! "$(stat -c '%a' "$_py_dir" 2>/dev/null)" =~ [2367]$ ]] && [[ ! "$(stat -c '%a' "$_py_dir" 2>/dev/null)" =~ [2367][0-7]$ ]] ); then
+            _py_script_ok=1
+        fi
+    fi
     local py_bin="python3"
     if command -v python >/dev/null 2>&1 && python -c "import sys" >/dev/null 2>&1; then
         py_bin="python"
     elif command -v python3 >/dev/null 2>&1; then
         py_bin="python3"
     fi
-    if [ -f "$py_script" ]; then
+    if [ "$_py_script_ok" -eq 1 ]; then
         local extra_args=()
         [ -n "${PANEL_DOMAIN:-}" ] && extra_args+=(--panel-domain "$PANEL_DOMAIN")
         [ -n "${SUB_DOMAIN:-}" ] && extra_args+=(--sub-domain "$SUB_DOMAIN")
         [ -n "${VLESS_DOMAIN:-}" ] && extra_args+=(--vless-domain "$VLESS_DOMAIN")
         [ -n "${STEAL_DOMAINS:-}" ] && extra_args+=(--steal-domain "${STEAL_DOMAINS%% *}")
-        "$py_bin" "$py_script" --domain "${PRIMARY_DOMAIN:-example.com}" \
+        "$py_bin" -I "$py_script" --domain "${PRIMARY_DOMAIN:-example.com}" \
             "${extra_args[@]}" \
             --panel-port "${PANEL_PORT:-10443}" \
             --sub-port "${SUB_PORT:-55443}" \

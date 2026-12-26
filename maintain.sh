@@ -500,7 +500,15 @@ release_stack_lock() {
 
 DOWNLOAD_TIMEOUT="${DOWNLOAD_TIMEOUT:-15}"
 DOWNLOAD_MAX_RETRIES="${DOWNLOAD_MAX_RETRIES:-3}"
-MANIFEST_FILE="${MANIFEST_FILE:-${ROOT_DIR:-.}/components-manifest.json}"
+if [ -z "${MANIFEST_FILE:-}" ]; then
+    if [ -n "${ROOT_DIR:-}" ] && [[ "$ROOT_DIR" == /* ]]; then
+        MANIFEST_FILE="${ROOT_DIR}/components-manifest.json"
+    elif [ "${EUID:-$(id -u)}" -ne 0 ]; then
+        MANIFEST_FILE="./components-manifest.json"
+    else
+        MANIFEST_FILE=""
+    fi
+fi
 
 verify_file_sha256() {
     local file="$1"
@@ -726,23 +734,34 @@ get_sqlite_backup_python() {
 run_backup_engine() {
     local py_cmd
     py_cmd=$(get_sqlite_backup_python || return 1)
-    local script_loc=""
-    for cand in \
-        "$(dirname "${BASH_SOURCE[0]:-$0}")/backup_engine.py" \
-        "$(dirname "${BASH_SOURCE[0]:-$0}")/../common/backup_engine.py" \
-        "$(dirname "${BASH_SOURCE[0]:-$0}")/src/common/backup_engine.py" \
-        "${SCRIPT_DIR:-.}/src/common/backup_engine.py" \
-        "${SCRIPT_DIR:-.}/backup_engine.py"; do
-        if [ -f "$cand" ]; then
-            script_loc="$cand"
-            break
+    local script_loc="" _b_dir="" _b_cand=""
+    local _self_dir=""
+    _self_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
+    for _b_cand in \
+        "${_self_dir:+${_self_dir}/backup_engine.py}" \
+        "${_self_dir:+${_self_dir}/../common/backup_engine.py}" \
+        "${_self_dir:+${_self_dir}/src/common/backup_engine.py}" \
+        "${SCRIPT_DIR:+${SCRIPT_DIR}/src/common/backup_engine.py}" \
+        "${SCRIPT_DIR:+${SCRIPT_DIR}/backup_engine.py}"; do
+        [ -n "$_b_cand" ] && [ -f "$_b_cand" ] && [ ! -L "$_b_cand" ] || continue
+        _b_dir="$(dirname "$_b_cand")"
+        if [ "${EUID:-$(id -u)}" -eq 0 ]; then
+            [[ "$_b_cand" == /* ]] || continue
+            [ "$(stat -c '%u' "$_b_cand" 2>/dev/null)" = "0" ] || continue
+            [ "$(stat -c '%u' "$_b_dir" 2>/dev/null)" = "0" ] || continue
+            [[ ! "$(stat -c '%a' "$_b_cand" 2>/dev/null)" =~ [2367]$ ]] || continue
+            [[ ! "$(stat -c '%a' "$_b_cand" 2>/dev/null)" =~ [2367][0-7]$ ]] || continue
+            [[ ! "$(stat -c '%a' "$_b_dir" 2>/dev/null)" =~ [2367]$ ]] || continue
+            [[ ! "$(stat -c '%a' "$_b_dir" 2>/dev/null)" =~ [2367][0-7]$ ]] || continue
         fi
+        script_loc="$_b_cand"
+        break
     done
     if [ -n "$script_loc" ]; then
-        "$py_cmd" "$script_loc" "$@"
+        "$py_cmd" -I "$script_loc" "$@"
         return $?
     fi
-    "$py_cmd" - "$@" << 'EOF_BACKUP_ENGINE'
+    "$py_cmd" -I - "$@" << 'EOF_BACKUP_ENGINE'
 """
 src/common/backup_engine.py - Unified Backup & Verification Engine.
 
@@ -1178,7 +1197,7 @@ do_backup() {
     if [ -n "${CONFIG_FILE:-}" ] && [ -f "$CONFIG_FILE" ]; then
         cfg="$CONFIG_FILE"
     else
-        cfg=$(find_config_file "${SCRIPT_DIR:-.}" 2>/dev/null || true)
+        cfg=$(find_config_file "${SCRIPT_DIR:-}" 2>/dev/null || true)
     fi
     if [ -n "$cfg" ] && [ -f "$cfg" ]; then
         if command -v load_config_data_safe >/dev/null 2>&1; then

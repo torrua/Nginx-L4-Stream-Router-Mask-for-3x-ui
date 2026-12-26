@@ -8,7 +8,15 @@
 
 DOWNLOAD_TIMEOUT="${DOWNLOAD_TIMEOUT:-15}"
 DOWNLOAD_MAX_RETRIES="${DOWNLOAD_MAX_RETRIES:-3}"
-MANIFEST_FILE="${MANIFEST_FILE:-${ROOT_DIR:-.}/components-manifest.json}"
+if [ -z "${MANIFEST_FILE:-}" ]; then
+    if [ -n "${ROOT_DIR:-}" ] && [[ "$ROOT_DIR" == /* ]]; then
+        MANIFEST_FILE="${ROOT_DIR}/components-manifest.json"
+    elif [ "${EUID:-$(id -u)}" -ne 0 ]; then
+        MANIFEST_FILE="./components-manifest.json"
+    else
+        MANIFEST_FILE=""
+    fi
+fi
 
 verify_file_sha256() {
     local file="$1"

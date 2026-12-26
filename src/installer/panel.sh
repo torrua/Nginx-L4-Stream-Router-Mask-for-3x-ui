@@ -12,13 +12,15 @@ install_step_panel() {
         apply_xui_memory_limits 2>/dev/null || true
     fi
 
-    # 2. Использование локальной версии configure-panel.sh или встроенного модуля (без сети)
-    script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo "/root")"
-    CONFIG_EXEC="$script_dir/configure-panel.sh"
-    if [ ! -f "$CONFIG_EXEC" ]; then
-        CONFIG_EXEC=""
-    else
-        chmod +x "$CONFIG_EXEC" 2>/dev/null || true
+    # 2. Использование проверенной локальной версии configure-panel.sh или встроенного модуля (без сети)
+    script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo "")"
+    CONFIG_EXEC=""
+    if [ -n "$script_dir" ] && [ -f "$script_dir/configure-panel.sh" ] && [ ! -L "$script_dir/configure-panel.sh" ]; then
+        local _ce_cand="$script_dir/configure-panel.sh"
+        if [ "${EUID:-$(id -u)}" -ne 0 ] || ( [[ "$_ce_cand" == /* ]] && [ "$(stat -c '%u' "$_ce_cand" 2>/dev/null)" = "0" ] && [ "$(stat -c '%u' "$script_dir" 2>/dev/null)" = "0" ] && [[ ! "$(stat -c '%a' "$_ce_cand" 2>/dev/null)" =~ [2367]$ ]] && [[ ! "$(stat -c '%a' "$_ce_cand" 2>/dev/null)" =~ [2367][0-7]$ ]] && [[ ! "$(stat -c '%a' "$script_dir" 2>/dev/null)" =~ [2367]$ ]] && [[ ! "$(stat -c '%a' "$script_dir" 2>/dev/null)" =~ [2367][0-7]$ ]] ); then
+            CONFIG_EXEC="$_ce_cand"
+            chmod +x "$CONFIG_EXEC" 2>/dev/null || true
+        fi
     fi
 
     # Развертывание фоновых служб нового поколения (Zapret, MASQUE, ShadowTLS, Wstunnel, NaïveProxy, DNSTT)
@@ -104,18 +106,32 @@ install_step_panel() {
             local dokploy_dynamic_dir="/etc/dokploy/traefik/dynamic"
             if [ -d "$dokploy_dynamic_dir" ] || [ -d "/etc/dokploy" ]; then
                 mkdir -p "$dokploy_dynamic_dir"
-                local py_script="${SCRIPT_DIR:-.}/src/panel/dokploy_traefik.py"
-                [ -f "$py_script" ] || py_script="${ROOT_DIR:-.}/src/panel/dokploy_traefik.py"
+                local py_script="" _dt_cand="" _dt_dir=""
+                for _dt_cand in "${SCRIPT_DIR:+${SCRIPT_DIR}/src/panel/dokploy_traefik.py}" "${ROOT_DIR:+${ROOT_DIR}/src/panel/dokploy_traefik.py}"; do
+                    [ -n "$_dt_cand" ] && [ -f "$_dt_cand" ] && [ ! -L "$_dt_cand" ] || continue
+                    _dt_dir="$(dirname "$_dt_cand")"
+                    if [ "${EUID:-$(id -u)}" -eq 0 ]; then
+                        [[ "$_dt_cand" == /* ]] || continue
+                        [ "$(stat -c '%u' "$_dt_cand" 2>/dev/null)" = "0" ] || continue
+                        [ "$(stat -c '%u' "$_dt_dir" 2>/dev/null)" = "0" ] || continue
+                        [[ ! "$(stat -c '%a' "$_dt_cand" 2>/dev/null)" =~ [2367]$ ]] || continue
+                        [[ ! "$(stat -c '%a' "$_dt_cand" 2>/dev/null)" =~ [2367][0-7]$ ]] || continue
+                        [[ ! "$(stat -c '%a' "$_dt_dir" 2>/dev/null)" =~ [2367]$ ]] || continue
+                        [[ ! "$(stat -c '%a' "$_dt_dir" 2>/dev/null)" =~ [2367][0-7]$ ]] || continue
+                    fi
+                    py_script="$_dt_cand"
+                    break
+                done
                 local py_bin="python3"
                 if command -v python >/dev/null 2>&1 && python -c "import sys" >/dev/null 2>&1; then
                     py_bin="python"
                 fi
-                if [ -f "$py_script" ]; then
+                if [ -n "$py_script" ]; then
                     local extra_args=()
                     [ -n "${PANEL_DOMAIN:-}" ] && extra_args+=(--panel-domain "$PANEL_DOMAIN")
                     [ -n "${SUB_DOMAIN:-}" ] && extra_args+=(--sub-domain "$SUB_DOMAIN")
                     [ -n "${VLESS_DOMAIN:-}" ] && extra_args+=(--vless-domain "$VLESS_DOMAIN")
-                    "$py_bin" "$py_script" --domain "${PRIMARY_DOMAIN:-example.com}" \
+                    "$py_bin" -I "$py_script" --domain "${PRIMARY_DOMAIN:-example.com}" \
                         "${extra_args[@]}" \
                         --panel-port "${PANEL_PORT:-10443}" \
                         --sub-port "${SUB_PORT:-55443}" \

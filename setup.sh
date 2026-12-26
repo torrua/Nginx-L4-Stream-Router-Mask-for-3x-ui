@@ -434,7 +434,15 @@ release_stack_lock() {
 
 DOWNLOAD_TIMEOUT="${DOWNLOAD_TIMEOUT:-15}"
 DOWNLOAD_MAX_RETRIES="${DOWNLOAD_MAX_RETRIES:-3}"
-MANIFEST_FILE="${MANIFEST_FILE:-${ROOT_DIR:-.}/components-manifest.json}"
+if [ -z "${MANIFEST_FILE:-}" ]; then
+    if [ -n "${ROOT_DIR:-}" ] && [[ "$ROOT_DIR" == /* ]]; then
+        MANIFEST_FILE="${ROOT_DIR}/components-manifest.json"
+    elif [ "${EUID:-$(id -u)}" -ne 0 ]; then
+        MANIFEST_FILE="./components-manifest.json"
+    else
+        MANIFEST_FILE=""
+    fi
+fi
 
 verify_file_sha256() {
     local file="$1"
@@ -8290,24 +8298,31 @@ setup_vpn_diagnostics() {
 
     mkdir -p "$diag_dir" "$bin_dir" 2>/dev/null || true
 
-    local src_diag="${SCRIPT_DIR:-.}/diagnostics"
-    if [ ! -d "$src_diag" ]; then
-        for cand in ./diagnostics /root/diagnostics; do
-            if [ -d "$cand" ]; then
-                src_diag="$cand"
-                break
+    local src_diag="" _diag_cand=""
+    for _diag_cand in "${SCRIPT_DIR:+${SCRIPT_DIR}/diagnostics}" "/root/diagnostics"; do
+        [ -n "$_diag_cand" ] && [ -d "$_diag_cand" ] && [ ! -L "$_diag_cand" ] || continue
+        if [ "${EUID:-$(id -u)}" -eq 0 ]; then
+            [[ "$_diag_cand" == /* ]] || continue
+            [ "$(stat -c '%u' "$_diag_cand" 2>/dev/null)" = "0" ] || continue
+            [[ ! "$(stat -c '%a' "$_diag_cand" 2>/dev/null)" =~ [2367]$ ]] || continue
+            [[ ! "$(stat -c '%a' "$_diag_cand" 2>/dev/null)" =~ [2367][0-7]$ ]] || continue
+        fi
+        src_diag="$_diag_cand"
+        break
+    done
+
+    if [ -n "$src_diag" ] && [ -d "$src_diag" ]; then
+        for _df in index.html speedtest.js speedtest_worker.js; do
+            if [ -f "$src_diag/$_df" ] && [ ! -L "$src_diag/$_df" ]; then
+                cp -f -- "$src_diag/$_df" "$diag_dir/$_df" 2>/dev/null || true
             fi
         done
-    fi
-
-    if [ -d "$src_diag" ]; then
-        cp -a "$src_diag/index.html" "$diag_dir/" 2>/dev/null || true
-        cp -a "$src_diag/speedtest.js" "$diag_dir/" 2>/dev/null || true
-        cp -a "$src_diag/speedtest_worker.js" "$diag_dir/" 2>/dev/null || true
-        cp -a "$src_diag/mtr-backend.py" "$bin_dir/" 2>/dev/null || true
-        if ! is_openrc; then
+        if [ -f "$src_diag/mtr-backend.py" ] && [ ! -L "$src_diag/mtr-backend.py" ]; then
+            cp -f -- "$src_diag/mtr-backend.py" "$bin_dir/mtr-backend.py" 2>/dev/null || true
+        fi
+        if ! is_openrc && [ -f "$src_diag/vpn-diagnostics.service" ] && [ ! -L "$src_diag/vpn-diagnostics.service" ]; then
             mkdir -p /etc/systemd/system 2>/dev/null || true
-            cp -a "$src_diag/vpn-diagnostics.service" "$svc_file" 2>/dev/null || true
+            cp -f -- "$src_diag/vpn-diagnostics.service" "$svc_file" 2>/dev/null || true
         fi
     fi
 
@@ -11058,13 +11073,17 @@ setup_amneziawg_controller() {
     log "Развертывание универсального контроллера AmneziaWG в $awg_dir..."
 
     # Копирование или запись manage_clients.py и crypto_engine.py
-    local src_py="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)/manage_clients.py"
-    if [ -f "$src_py" ]; then
-        cp -f "$src_py" "$awg_dir/manage_clients.py"
+    local _awg_src_dir
+    _awg_src_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
+    local src_py="${_awg_src_dir:+${_awg_src_dir}/manage_clients.py}"
+    if [ -n "$src_py" ] && [ -f "$src_py" ] && [ ! -L "$src_py" ] && { [ "${EUID:-$(id -u)}" -ne 0 ] || ( [ "$(stat -c '%u' "$src_py" 2>/dev/null)" = "0" ] && [ "$(stat -c '%u' "$_awg_src_dir" 2>/dev/null)" = "0" ] && [[ ! "$(stat -c '%a' "$src_py" 2>/dev/null)" =~ [2367]$ ]] && [[ ! "$(stat -c '%a' "$src_py" 2>/dev/null)" =~ [2367][0-7]$ ]] && [[ ! "$(stat -c '%a' "$_awg_src_dir" 2>/dev/null)" =~ [2367]$ ]] && [[ ! "$(stat -c '%a' "$_awg_src_dir" 2>/dev/null)" =~ [2367][0-7]$ ]] ); }; then
+        cp -f -- "$src_py" "$awg_dir/manage_clients.py"
     fi
-    local src_crypto="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../common" 2>/dev/null && pwd)/crypto_engine.py"
-    if [ -f "$src_crypto" ]; then
-        cp -f "$src_crypto" "$awg_dir/crypto_engine.py"
+    local _common_src_dir
+    _common_src_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../common" 2>/dev/null && pwd || true)"
+    local src_crypto="${_common_src_dir:+${_common_src_dir}/crypto_engine.py}"
+    if [ -n "$src_crypto" ] && [ -f "$src_crypto" ] && [ ! -L "$src_crypto" ] && { [ "${EUID:-$(id -u)}" -ne 0 ] || ( [ "$(stat -c '%u' "$src_crypto" 2>/dev/null)" = "0" ] && [ "$(stat -c '%u' "$_common_src_dir" 2>/dev/null)" = "0" ] && [[ ! "$(stat -c '%a' "$src_crypto" 2>/dev/null)" =~ [2367]$ ]] && [[ ! "$(stat -c '%a' "$src_crypto" 2>/dev/null)" =~ [2367][0-7]$ ]] && [[ ! "$(stat -c '%a' "$_common_src_dir" 2>/dev/null)" =~ [2367]$ ]] && [[ ! "$(stat -c '%a' "$_common_src_dir" 2>/dev/null)" =~ [2367][0-7]$ ]] ); }; then
+        cp -f -- "$src_crypto" "$awg_dir/crypto_engine.py"
     fi
 
     # Если файл не существует (например, запуск через curl монолита), пишем встроенную версию
@@ -13338,14 +13357,7 @@ deploy_amneziawg_backend() {
                 srv_pub=$(echo "$srv_priv" | awg pubkey 2>/dev/null || true)
             else
                 srv_priv="$(generate_base64_token 32)"
-                srv_pub=$(python3 - "$srv_priv" << 'EOF_CRYPTO_PUB' 2>/dev/null || true
-try:
-    from src.common.crypto_engine import curve25519_pubkey
-except ImportError:
-    try:
-        from common.crypto_engine import curve25519_pubkey
-    except ImportError:
-        pass
+                srv_pub=$(python3 -I - "$srv_priv" << 'EOF_CRYPTO_PUB' 2>/dev/null || true
 """
 src/common/crypto_engine.py - Unified RFC 7748 X25519 / Curve25519 Cryptographic Engine.
 
@@ -14351,14 +14363,7 @@ setup_dnstt_service() {
             "$dnstt_bin" -gen-key -privkey-file /etc/dnstt/server.key -pubkey-file /etc/dnstt/server.pub >/dev/null 2>&1 || true
         fi
         if [ ! -f /etc/dnstt/server.key ] || [ ! -f /etc/dnstt/server.pub ]; then
-            python3 - /etc/dnstt/server.key /etc/dnstt/server.pub << 'EOF_DNSTT_KEY' >/dev/null 2>&1 || true
-try:
-    from src.common.crypto_engine import generate_dnstt_keypair
-except ImportError:
-    try:
-        from common.crypto_engine import generate_dnstt_keypair
-    except ImportError:
-        pass
+            python3 -I - /etc/dnstt/server.key /etc/dnstt/server.pub << 'EOF_DNSTT_KEY' >/dev/null 2>&1 || true
 """
 src/common/crypto_engine.py - Unified RFC 7748 X25519 / Curve25519 Cryptographic Engine.
 
@@ -18659,23 +18664,34 @@ get_sqlite_backup_python() {
 run_backup_engine() {
     local py_cmd
     py_cmd=$(get_sqlite_backup_python || return 1)
-    local script_loc=""
-    for cand in \
-        "$(dirname "${BASH_SOURCE[0]:-$0}")/backup_engine.py" \
-        "$(dirname "${BASH_SOURCE[0]:-$0}")/../common/backup_engine.py" \
-        "$(dirname "${BASH_SOURCE[0]:-$0}")/src/common/backup_engine.py" \
-        "${SCRIPT_DIR:-.}/src/common/backup_engine.py" \
-        "${SCRIPT_DIR:-.}/backup_engine.py"; do
-        if [ -f "$cand" ]; then
-            script_loc="$cand"
-            break
+    local script_loc="" _b_dir="" _b_cand=""
+    local _self_dir=""
+    _self_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
+    for _b_cand in \
+        "${_self_dir:+${_self_dir}/backup_engine.py}" \
+        "${_self_dir:+${_self_dir}/../common/backup_engine.py}" \
+        "${_self_dir:+${_self_dir}/src/common/backup_engine.py}" \
+        "${SCRIPT_DIR:+${SCRIPT_DIR}/src/common/backup_engine.py}" \
+        "${SCRIPT_DIR:+${SCRIPT_DIR}/backup_engine.py}"; do
+        [ -n "$_b_cand" ] && [ -f "$_b_cand" ] && [ ! -L "$_b_cand" ] || continue
+        _b_dir="$(dirname "$_b_cand")"
+        if [ "${EUID:-$(id -u)}" -eq 0 ]; then
+            [[ "$_b_cand" == /* ]] || continue
+            [ "$(stat -c '%u' "$_b_cand" 2>/dev/null)" = "0" ] || continue
+            [ "$(stat -c '%u' "$_b_dir" 2>/dev/null)" = "0" ] || continue
+            [[ ! "$(stat -c '%a' "$_b_cand" 2>/dev/null)" =~ [2367]$ ]] || continue
+            [[ ! "$(stat -c '%a' "$_b_cand" 2>/dev/null)" =~ [2367][0-7]$ ]] || continue
+            [[ ! "$(stat -c '%a' "$_b_dir" 2>/dev/null)" =~ [2367]$ ]] || continue
+            [[ ! "$(stat -c '%a' "$_b_dir" 2>/dev/null)" =~ [2367][0-7]$ ]] || continue
         fi
+        script_loc="$_b_cand"
+        break
     done
     if [ -n "$script_loc" ]; then
-        "$py_cmd" "$script_loc" "$@"
+        "$py_cmd" -I "$script_loc" "$@"
         return $?
     fi
-    "$py_cmd" - "$@" << 'EOF_BACKUP_ENGINE'
+    "$py_cmd" -I - "$@" << 'EOF_BACKUP_ENGINE'
 """
 src/common/backup_engine.py - Unified Backup & Verification Engine.
 
@@ -19111,7 +19127,7 @@ do_backup() {
     if [ -n "${CONFIG_FILE:-}" ] && [ -f "$CONFIG_FILE" ]; then
         cfg="$CONFIG_FILE"
     else
-        cfg=$(find_config_file "${SCRIPT_DIR:-.}" 2>/dev/null || true)
+        cfg=$(find_config_file "${SCRIPT_DIR:-}" 2>/dev/null || true)
     fi
     if [ -n "$cfg" ] && [ -f "$cfg" ]; then
         if command -v load_config_data_safe >/dev/null 2>&1; then
@@ -24370,13 +24386,15 @@ install_step_panel() {
         apply_xui_memory_limits 2>/dev/null || true
     fi
 
-    # 2. Использование локальной версии configure-panel.sh или встроенного модуля (без сети)
-    script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo "/root")"
-    CONFIG_EXEC="$script_dir/configure-panel.sh"
-    if [ ! -f "$CONFIG_EXEC" ]; then
-        CONFIG_EXEC=""
-    else
-        chmod +x "$CONFIG_EXEC" 2>/dev/null || true
+    # 2. Использование проверенной локальной версии configure-panel.sh или встроенного модуля (без сети)
+    script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo "")"
+    CONFIG_EXEC=""
+    if [ -n "$script_dir" ] && [ -f "$script_dir/configure-panel.sh" ] && [ ! -L "$script_dir/configure-panel.sh" ]; then
+        local _ce_cand="$script_dir/configure-panel.sh"
+        if [ "${EUID:-$(id -u)}" -ne 0 ] || ( [[ "$_ce_cand" == /* ]] && [ "$(stat -c '%u' "$_ce_cand" 2>/dev/null)" = "0" ] && [ "$(stat -c '%u' "$script_dir" 2>/dev/null)" = "0" ] && [[ ! "$(stat -c '%a' "$_ce_cand" 2>/dev/null)" =~ [2367]$ ]] && [[ ! "$(stat -c '%a' "$_ce_cand" 2>/dev/null)" =~ [2367][0-7]$ ]] && [[ ! "$(stat -c '%a' "$script_dir" 2>/dev/null)" =~ [2367]$ ]] && [[ ! "$(stat -c '%a' "$script_dir" 2>/dev/null)" =~ [2367][0-7]$ ]] ); then
+            CONFIG_EXEC="$_ce_cand"
+            chmod +x "$CONFIG_EXEC" 2>/dev/null || true
+        fi
     fi
 
     # Развертывание фоновых служб нового поколения (Zapret, MASQUE, ShadowTLS, Wstunnel, NaïveProxy, DNSTT)
@@ -24462,18 +24480,32 @@ install_step_panel() {
             local dokploy_dynamic_dir="/etc/dokploy/traefik/dynamic"
             if [ -d "$dokploy_dynamic_dir" ] || [ -d "/etc/dokploy" ]; then
                 mkdir -p "$dokploy_dynamic_dir"
-                local py_script="${SCRIPT_DIR:-.}/src/panel/dokploy_traefik.py"
-                [ -f "$py_script" ] || py_script="${ROOT_DIR:-.}/src/panel/dokploy_traefik.py"
+                local py_script="" _dt_cand="" _dt_dir=""
+                for _dt_cand in "${SCRIPT_DIR:+${SCRIPT_DIR}/src/panel/dokploy_traefik.py}" "${ROOT_DIR:+${ROOT_DIR}/src/panel/dokploy_traefik.py}"; do
+                    [ -n "$_dt_cand" ] && [ -f "$_dt_cand" ] && [ ! -L "$_dt_cand" ] || continue
+                    _dt_dir="$(dirname "$_dt_cand")"
+                    if [ "${EUID:-$(id -u)}" -eq 0 ]; then
+                        [[ "$_dt_cand" == /* ]] || continue
+                        [ "$(stat -c '%u' "$_dt_cand" 2>/dev/null)" = "0" ] || continue
+                        [ "$(stat -c '%u' "$_dt_dir" 2>/dev/null)" = "0" ] || continue
+                        [[ ! "$(stat -c '%a' "$_dt_cand" 2>/dev/null)" =~ [2367]$ ]] || continue
+                        [[ ! "$(stat -c '%a' "$_dt_cand" 2>/dev/null)" =~ [2367][0-7]$ ]] || continue
+                        [[ ! "$(stat -c '%a' "$_dt_dir" 2>/dev/null)" =~ [2367]$ ]] || continue
+                        [[ ! "$(stat -c '%a' "$_dt_dir" 2>/dev/null)" =~ [2367][0-7]$ ]] || continue
+                    fi
+                    py_script="$_dt_cand"
+                    break
+                done
                 local py_bin="python3"
                 if command -v python >/dev/null 2>&1 && python -c "import sys" >/dev/null 2>&1; then
                     py_bin="python"
                 fi
-                if [ -f "$py_script" ]; then
+                if [ -n "$py_script" ]; then
                     local extra_args=()
                     [ -n "${PANEL_DOMAIN:-}" ] && extra_args+=(--panel-domain "$PANEL_DOMAIN")
                     [ -n "${SUB_DOMAIN:-}" ] && extra_args+=(--sub-domain "$SUB_DOMAIN")
                     [ -n "${VLESS_DOMAIN:-}" ] && extra_args+=(--vless-domain "$VLESS_DOMAIN")
-                    "$py_bin" "$py_script" --domain "${PRIMARY_DOMAIN:-example.com}" \
+                    "$py_bin" -I "$py_script" --domain "${PRIMARY_DOMAIN:-example.com}" \
                         "${extra_args[@]}" \
                         --panel-port "${PANEL_PORT:-10443}" \
                         --sub-port "${SUB_PORT:-55443}" \

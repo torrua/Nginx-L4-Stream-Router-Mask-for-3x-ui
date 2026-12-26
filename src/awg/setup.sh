@@ -235,13 +235,17 @@ setup_amneziawg_controller() {
     log "Развертывание универсального контроллера AmneziaWG в $awg_dir..."
 
     # Копирование или запись manage_clients.py и crypto_engine.py
-    local src_py="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)/manage_clients.py"
-    if [ -f "$src_py" ]; then
-        cp -f "$src_py" "$awg_dir/manage_clients.py"
+    local _awg_src_dir
+    _awg_src_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
+    local src_py="${_awg_src_dir:+${_awg_src_dir}/manage_clients.py}"
+    if [ -n "$src_py" ] && [ -f "$src_py" ] && [ ! -L "$src_py" ] && { [ "${EUID:-$(id -u)}" -ne 0 ] || ( [ "$(stat -c '%u' "$src_py" 2>/dev/null)" = "0" ] && [ "$(stat -c '%u' "$_awg_src_dir" 2>/dev/null)" = "0" ] && [[ ! "$(stat -c '%a' "$src_py" 2>/dev/null)" =~ [2367]$ ]] && [[ ! "$(stat -c '%a' "$src_py" 2>/dev/null)" =~ [2367][0-7]$ ]] && [[ ! "$(stat -c '%a' "$_awg_src_dir" 2>/dev/null)" =~ [2367]$ ]] && [[ ! "$(stat -c '%a' "$_awg_src_dir" 2>/dev/null)" =~ [2367][0-7]$ ]] ); }; then
+        cp -f -- "$src_py" "$awg_dir/manage_clients.py"
     fi
-    local src_crypto="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../common" 2>/dev/null && pwd)/crypto_engine.py"
-    if [ -f "$src_crypto" ]; then
-        cp -f "$src_crypto" "$awg_dir/crypto_engine.py"
+    local _common_src_dir
+    _common_src_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../common" 2>/dev/null && pwd || true)"
+    local src_crypto="${_common_src_dir:+${_common_src_dir}/crypto_engine.py}"
+    if [ -n "$src_crypto" ] && [ -f "$src_crypto" ] && [ ! -L "$src_crypto" ] && { [ "${EUID:-$(id -u)}" -ne 0 ] || ( [ "$(stat -c '%u' "$src_crypto" 2>/dev/null)" = "0" ] && [ "$(stat -c '%u' "$_common_src_dir" 2>/dev/null)" = "0" ] && [[ ! "$(stat -c '%a' "$src_crypto" 2>/dev/null)" =~ [2367]$ ]] && [[ ! "$(stat -c '%a' "$src_crypto" 2>/dev/null)" =~ [2367][0-7]$ ]] && [[ ! "$(stat -c '%a' "$_common_src_dir" 2>/dev/null)" =~ [2367]$ ]] && [[ ! "$(stat -c '%a' "$_common_src_dir" 2>/dev/null)" =~ [2367][0-7]$ ]] ); }; then
+        cp -f -- "$src_crypto" "$awg_dir/crypto_engine.py"
     fi
 
     # Если файл не существует (например, запуск через curl монолита), пишем встроенную версию
@@ -391,14 +395,7 @@ deploy_amneziawg_backend() {
                 srv_pub=$(echo "$srv_priv" | awg pubkey 2>/dev/null || true)
             else
                 srv_priv="$(generate_base64_token 32)"
-                srv_pub=$(python3 - "$srv_priv" << 'EOF_CRYPTO_PUB' 2>/dev/null || true
-try:
-    from src.common.crypto_engine import curve25519_pubkey
-except ImportError:
-    try:
-        from common.crypto_engine import curve25519_pubkey
-    except ImportError:
-        pass
+                srv_pub=$(python3 -I - "$srv_priv" << 'EOF_CRYPTO_PUB' 2>/dev/null || true
 # @include "common/crypto_engine.py"
 import sys
 if len(sys.argv) > 1:

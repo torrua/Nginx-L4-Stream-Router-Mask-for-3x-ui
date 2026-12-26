@@ -196,7 +196,7 @@ def create_archive(archive_path: Union[str, Path], staging_dir: Union[str, Path]
 
 
 def extract_archive(archive_path: Union[str, Path], target_dir: Union[str, Path]) -> bool:
-    """Safely extract gzip-compressed tar archive with path traversal protection."""
+    """Safely extract gzip-compressed tar archive rejecting symlinks, links, devices, and traversal."""
     archive = str(archive_path)
     target = str(target_dir)
 
@@ -205,15 +205,23 @@ def extract_archive(archive_path: Union[str, Path], target_dir: Union[str, Path]
 
     try:
         with tarfile.open(archive, "r:gz") as tar:
+            safe_members = []
+            for m in tar.getmembers():
+                norm_name = m.name.replace("\\", "/")
+                if os.path.isabs(norm_name) or norm_name.startswith("/") or ".." in norm_name.split("/"):
+                    raise RuntimeError(f"Path Traversal detected: {m.name}")
+                mp = os.path.realpath(os.path.join(dest, norm_name))
+                if not mp.startswith(dest + os.sep) and mp != dest:
+                    raise RuntimeError(f"Path Traversal detected: {m.name}")
+                if m.islnk() or m.issym() or m.isdev() or m.isfifo():
+                    continue
+                if not (m.isfile() or m.isdir()):
+                    continue
+                safe_members.append(m)
             if hasattr(tarfile, "data_filter"):
-                tar.extractall(target, filter="data")
+                tar.extractall(target, members=safe_members, filter="data")
             else:
-                for m in tar.getmembers():
-                    mp = os.path.realpath(os.path.join(dest, m.name))
-                    if not mp.startswith(dest + os.sep) and mp != dest:
-                        raise RuntimeError(f"Path Traversal detected: {m.name}")
-                    if m.islnk() or m.issym():
-                        continue
+                for m in safe_members:
                     tar.extract(m, dest)
         return True
     except Exception as e:

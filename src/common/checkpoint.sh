@@ -57,13 +57,33 @@ checkpoint_signature() {
     } | sha256sum | cut -d ' ' -f1
 }
 
+_checkpoint_state_path() {
+    local cfg="${SAVED_CONFIG_FILE:-}"
+    if [ "${EUID:-$(id -u)}" -eq 0 ]; then
+        if [ -z "$cfg" ] || [[ "$cfg" != /* ]]; then
+            printf '%s\n' "/etc/server-setup.env.state"
+            return 0
+        fi
+    fi
+    printf '%s\n' "${cfg:-server-setup.env}.state"
+}
+
 load_checkpoint_state() {
     CHECKPOINT_HASHES=(); CHECKPOINT_LAST=""; CHECKPOINT_FAILED=""
-    local state="${SAVED_CONFIG_FILE:-server-setup.env}.state" key value
-    if [ ! -f "$state" ]; then
-        if [ -f "/etc/server-setup.env.state" ]; then
+    local state key value
+    state="$(_checkpoint_state_path)"
+    if [ ! -f "$state" ] || [ -L "$state" ]; then
+        if [ -f "/etc/server-setup.env.state" ] && [ ! -L "/etc/server-setup.env.state" ]; then
             state="/etc/server-setup.env.state"
         else
+            return 0
+        fi
+    fi
+    if [ "${EUID:-$(id -u)}" -eq 0 ] && command -v stat >/dev/null 2>&1; then
+        local _cp_owner _cp_perms
+        _cp_owner=$(stat -c "%u" "$state" 2>/dev/null || echo "")
+        _cp_perms=$(stat -c "%a" "$state" 2>/dev/null || echo "")
+        if [ "$_cp_owner" != "0" ] || [[ "$_cp_perms" =~ [2367]$ ]] || [[ "$_cp_perms" =~ [2367][0-7]$ ]]; then
             return 0
         fi
     fi
@@ -107,7 +127,9 @@ record_step_started() {
     [ -n "$id" ] || return 0
     load_checkpoint_state
     CHECKPOINT_FAILED="$id"
-    local state="${SAVED_CONFIG_FILE:-server-setup.env}.state" temporary key
+    local state temporary key
+    state="$(_checkpoint_state_path)"
+    [ -L "$state" ] && return 1
     temporary=$(umask 077; mktemp "${state}.tmp.XXXXXX") || return 1
     if ! {
         printf 'last=%s\n' "$CHECKPOINT_LAST"
@@ -140,7 +162,9 @@ record_step_completed() {
         CHECKPOINT_FAILED=""
         LAST_COMPLETED_STEP="${STEP_NUMBERS[$id]:-0}"
     fi
-    local state="${SAVED_CONFIG_FILE:-server-setup.env}.state" temporary key
+    local state temporary key
+    state="$(_checkpoint_state_path)"
+    [ -L "$state" ] && return 1
     temporary=$(umask 077; mktemp "${state}.tmp.XXXXXX") || return 1
     if ! {
         printf 'last=%s\n' "$CHECKPOINT_LAST"

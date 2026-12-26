@@ -310,8 +310,19 @@ if [ -d /etc/amnezia/amneziawg ]; then
     tar -czf "$BACKUP_DIR/awg_backup_${TS}.tar.gz" -C /etc/amnezia amneziawg 2>/dev/null || true
 fi
 if [ -f /etc/x-ui/x-ui.db ]; then
-    sqlite3 /etc/x-ui/x-ui.db "PRAGMA wal_checkpoint(FULL);" 2>/dev/null || true
-    cp -a /etc/x-ui/x-ui.db "$BACKUP_DIR/x-ui_backup_${TS}.db" 2>/dev/null || true
+    _db_bkp="$BACKUP_DIR/x-ui_backup_${TS}.db"
+    if command -v python3 >/dev/null 2>&1; then
+        python3 -I - /etc/x-ui/x-ui.db "$_db_bkp" << 'EOF_SQLITE_BKP' 2>/dev/null || warn "Не удалось выполнить online-backup x-ui.db через Python."
+import sqlite3, sys
+src_p, dst_p = sys.argv[1], sys.argv[2]
+with sqlite3.connect(f"file:{src_p}?mode=ro", uri=True, timeout=10.0) as src, sqlite3.connect(dst_p, timeout=10.0) as dst:
+    src.backup(dst)
+EOF_SQLITE_BKP
+    elif command -v sqlite3 >/dev/null 2>&1; then
+        sqlite3 /etc/x-ui/x-ui.db ".backup '${_db_bkp}'" 2>/dev/null || warn "Не удалось выполнить online-backup x-ui.db через sqlite3."
+    else
+        warn "Нет python3/sqlite3 для безопасного online-backup x-ui.db; резервная копия БД пропущена."
+    fi
 fi
 find "$BACKUP_DIR" -type f -mtime +28 -delete 2>/dev/null || true
 

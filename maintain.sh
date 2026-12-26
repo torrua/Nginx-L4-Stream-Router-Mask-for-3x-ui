@@ -960,7 +960,7 @@ def create_archive(archive_path: Union[str, Path], staging_dir: Union[str, Path]
 
 
 def extract_archive(archive_path: Union[str, Path], target_dir: Union[str, Path]) -> bool:
-    """Safely extract gzip-compressed tar archive with path traversal protection."""
+    """Safely extract gzip-compressed tar archive rejecting symlinks, links, devices, and traversal."""
     archive = str(archive_path)
     target = str(target_dir)
 
@@ -969,15 +969,23 @@ def extract_archive(archive_path: Union[str, Path], target_dir: Union[str, Path]
 
     try:
         with tarfile.open(archive, "r:gz") as tar:
+            safe_members = []
+            for m in tar.getmembers():
+                norm_name = m.name.replace("\\", "/")
+                if os.path.isabs(norm_name) or norm_name.startswith("/") or ".." in norm_name.split("/"):
+                    raise RuntimeError(f"Path Traversal detected: {m.name}")
+                mp = os.path.realpath(os.path.join(dest, norm_name))
+                if not mp.startswith(dest + os.sep) and mp != dest:
+                    raise RuntimeError(f"Path Traversal detected: {m.name}")
+                if m.islnk() or m.issym() or m.isdev() or m.isfifo():
+                    continue
+                if not (m.isfile() or m.isdir()):
+                    continue
+                safe_members.append(m)
             if hasattr(tarfile, "data_filter"):
-                tar.extractall(target, filter="data")
+                tar.extractall(target, members=safe_members, filter="data")
             else:
-                for m in tar.getmembers():
-                    mp = os.path.realpath(os.path.join(dest, m.name))
-                    if not mp.startswith(dest + os.sep) and mp != dest:
-                        raise RuntimeError(f"Path Traversal detected: {m.name}")
-                    if m.islnk() or m.issym():
-                        continue
+                for m in safe_members:
                     tar.extract(m, dest)
         return True
     except Exception as e:
@@ -1488,25 +1496,26 @@ do_restore() {
             cp -a "$staging/nextgen/mita_server_config.json" /etc/mita_server_config.json 2>/dev/null || true
         fi
         if id -u mita >/dev/null 2>&1; then
-            chown -R mita:mita /etc/mita /etc/mita_server_config.json 2>/dev/null || true
+            chown root:mita /etc/mita 2>/dev/null || chown root:root /etc/mita 2>/dev/null || true
+            chown root:mita /etc/mita/config.json /etc/mita_server_config.json 2>/dev/null || true
             chmod 750 /etc/mita 2>/dev/null || true
-            chmod 600 /etc/mita/config.json /etc/mita_server_config.json 2>/dev/null || true
+            chmod 640 /etc/mita/config.json /etc/mita_server_config.json 2>/dev/null || true
         fi
         ok "Конфигурации Next-Gen сервисов восстановлены"
     fi
 
-    # 6. Восстановление веб-диагностики
+    # 6. Восстановление веб-диагностики (без сохранения чужих владельцев/suid)
     if [ -d "$staging/diagnostics" ]; then
         if [ -d "$staging/diagnostics/diagnostics" ]; then
             mkdir -p /var/www/diagnostics
-            cp -a "$staging/diagnostics/diagnostics/"* /var/www/diagnostics/ 2>/dev/null || true
+            cp -rf -- "$staging/diagnostics/diagnostics/"* /var/www/diagnostics/ 2>/dev/null || true
         fi
         if [ -d "$staging/diagnostics/vpn-diagnostics" ]; then
             mkdir -p /usr/local/lib/vpn-diagnostics
-            cp -a "$staging/diagnostics/vpn-diagnostics/"* /usr/local/lib/vpn-diagnostics/ 2>/dev/null || true
+            cp -rf -- "$staging/diagnostics/vpn-diagnostics/"* /usr/local/lib/vpn-diagnostics/ 2>/dev/null || true
         fi
-        if [ -f "$staging/diagnostics/vpn-diagnostics.service" ]; then
-            cp -a "$staging/diagnostics/vpn-diagnostics.service" /etc/systemd/system/ 2>/dev/null || true
+        if [ -f "$staging/diagnostics/vpn-diagnostics.service" ] && [ ! -L "$staging/diagnostics/vpn-diagnostics.service" ]; then
+            cp -f -- "$staging/diagnostics/vpn-diagnostics.service" /etc/systemd/system/vpn-diagnostics.service 2>/dev/null || true
         fi
         ok "Ресурсы веб-диагностики восстановлены"
     fi
@@ -1517,7 +1526,13 @@ do_restore() {
         [ -d "$staging/ssl/letsencrypt/live" ] && cp -a "$staging/ssl/letsencrypt/live" /etc/letsencrypt/ 2>/dev/null || true
         [ -d "$staging/ssl/letsencrypt/archive" ] && cp -a "$staging/ssl/letsencrypt/archive" /etc/letsencrypt/ 2>/dev/null || true
         [ -d "$staging/ssl/letsencrypt/renewal" ] && cp -a "$staging/ssl/letsencrypt/renewal" /etc/letsencrypt/ 2>/dev/null || true
-        [ -d "$staging/ssl/letsencrypt/renewal-hooks" ] && cp -a "$staging/ssl/letsencrypt/renewal-hooks" /etc/letsencrypt/ 2>/dev/null || true
+        if [ -d "$staging/ssl/letsencrypt/renewal-hooks" ]; then
+            if [ "${RESTORE_RENEWAL_HOOKS:-0}" = "1" ]; then
+                cp -rf -- "$staging/ssl/letsencrypt/renewal-hooks" /etc/letsencrypt/ 2>/dev/null || true
+            else
+                warn "Пропущено восстановление /etc/letsencrypt/renewal-hooks (для включения укажите RESTORE_RENEWAL_HOOKS=1)."
+            fi
+        fi
         ok "Селективные сертификаты Certbot восстановлены"
     fi
     if [ -d "$staging/ssl/acme" ]; then

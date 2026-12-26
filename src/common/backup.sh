@@ -502,25 +502,26 @@ do_restore() {
             cp -a "$staging/nextgen/mita_server_config.json" /etc/mita_server_config.json 2>/dev/null || true
         fi
         if id -u mita >/dev/null 2>&1; then
-            chown -R mita:mita /etc/mita /etc/mita_server_config.json 2>/dev/null || true
+            chown root:mita /etc/mita 2>/dev/null || chown root:root /etc/mita 2>/dev/null || true
+            chown root:mita /etc/mita/config.json /etc/mita_server_config.json 2>/dev/null || true
             chmod 750 /etc/mita 2>/dev/null || true
-            chmod 600 /etc/mita/config.json /etc/mita_server_config.json 2>/dev/null || true
+            chmod 640 /etc/mita/config.json /etc/mita_server_config.json 2>/dev/null || true
         fi
         ok "Конфигурации Next-Gen сервисов восстановлены"
     fi
 
-    # 6. Восстановление веб-диагностики
+    # 6. Восстановление веб-диагностики (без сохранения чужих владельцев/suid)
     if [ -d "$staging/diagnostics" ]; then
         if [ -d "$staging/diagnostics/diagnostics" ]; then
             mkdir -p /var/www/diagnostics
-            cp -a "$staging/diagnostics/diagnostics/"* /var/www/diagnostics/ 2>/dev/null || true
+            cp -rf -- "$staging/diagnostics/diagnostics/"* /var/www/diagnostics/ 2>/dev/null || true
         fi
         if [ -d "$staging/diagnostics/vpn-diagnostics" ]; then
             mkdir -p /usr/local/lib/vpn-diagnostics
-            cp -a "$staging/diagnostics/vpn-diagnostics/"* /usr/local/lib/vpn-diagnostics/ 2>/dev/null || true
+            cp -rf -- "$staging/diagnostics/vpn-diagnostics/"* /usr/local/lib/vpn-diagnostics/ 2>/dev/null || true
         fi
-        if [ -f "$staging/diagnostics/vpn-diagnostics.service" ]; then
-            cp -a "$staging/diagnostics/vpn-diagnostics.service" /etc/systemd/system/ 2>/dev/null || true
+        if [ -f "$staging/diagnostics/vpn-diagnostics.service" ] && [ ! -L "$staging/diagnostics/vpn-diagnostics.service" ]; then
+            cp -f -- "$staging/diagnostics/vpn-diagnostics.service" /etc/systemd/system/vpn-diagnostics.service 2>/dev/null || true
         fi
         ok "Ресурсы веб-диагностики восстановлены"
     fi
@@ -531,7 +532,13 @@ do_restore() {
         [ -d "$staging/ssl/letsencrypt/live" ] && cp -a "$staging/ssl/letsencrypt/live" /etc/letsencrypt/ 2>/dev/null || true
         [ -d "$staging/ssl/letsencrypt/archive" ] && cp -a "$staging/ssl/letsencrypt/archive" /etc/letsencrypt/ 2>/dev/null || true
         [ -d "$staging/ssl/letsencrypt/renewal" ] && cp -a "$staging/ssl/letsencrypt/renewal" /etc/letsencrypt/ 2>/dev/null || true
-        [ -d "$staging/ssl/letsencrypt/renewal-hooks" ] && cp -a "$staging/ssl/letsencrypt/renewal-hooks" /etc/letsencrypt/ 2>/dev/null || true
+        if [ -d "$staging/ssl/letsencrypt/renewal-hooks" ]; then
+            if [ "${RESTORE_RENEWAL_HOOKS:-0}" = "1" ]; then
+                cp -rf -- "$staging/ssl/letsencrypt/renewal-hooks" /etc/letsencrypt/ 2>/dev/null || true
+            else
+                warn "Пропущено восстановление /etc/letsencrypt/renewal-hooks (для включения укажите RESTORE_RENEWAL_HOOKS=1)."
+            fi
+        fi
         ok "Селективные сертификаты Certbot восстановлены"
     fi
     if [ -d "$staging/ssl/acme" ]; then

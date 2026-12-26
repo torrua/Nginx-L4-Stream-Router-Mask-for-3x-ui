@@ -29,6 +29,7 @@ ensure_node_token() {
                     2)
                         # Fallback if 3X-UI version does not support node-sync for -tokenScope
                         if [ "$target_scope" != "admin" ]; then
+                            warn "3X-UI не принял область '$target_scope'; выполняется откат на область 'admin' для '$NODE_TOKEN_NAME'."
                             arguments=(-tokenName "$NODE_TOKEN_NAME" -tokenScope admin)
                         else
                             arguments=(-tokenName "$NODE_TOKEN_NAME")
@@ -38,7 +39,10 @@ ensure_node_token() {
                 esac
                 token_out=$("$XUI_BIN" setting -getApiToken "${arguments[@]}" 2>&1 || true)
                 NODE_TOKEN=$(printf '%s\n' "$token_out" | awk '$1 == "apiToken:" {gsub(/\r/, "", $2); print $2; exit}')
-                [ -z "$NODE_TOKEN" ] || break
+                if [ -n "$NODE_TOKEN" ]; then
+                    [ "$attempt" -eq 2 ] && [ "$target_scope" != "admin" ] && target_scope="admin"
+                    break
+                fi
             done
         fi
         # Also handles CLI versions without named-token flags, without renaming other tokens.

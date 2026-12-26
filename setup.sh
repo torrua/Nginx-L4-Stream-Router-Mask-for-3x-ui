@@ -89,13 +89,33 @@ checkpoint_signature() {
     } | sha256sum | cut -d ' ' -f1
 }
 
+_checkpoint_state_path() {
+    local cfg="${SAVED_CONFIG_FILE:-}"
+    if [ "${EUID:-$(id -u)}" -eq 0 ]; then
+        if [ -z "$cfg" ] || [[ "$cfg" != /* ]]; then
+            printf '%s\n' "/etc/server-setup.env.state"
+            return 0
+        fi
+    fi
+    printf '%s\n' "${cfg:-server-setup.env}.state"
+}
+
 load_checkpoint_state() {
     CHECKPOINT_HASHES=(); CHECKPOINT_LAST=""; CHECKPOINT_FAILED=""
-    local state="${SAVED_CONFIG_FILE:-server-setup.env}.state" key value
-    if [ ! -f "$state" ]; then
-        if [ -f "/etc/server-setup.env.state" ]; then
+    local state key value
+    state="$(_checkpoint_state_path)"
+    if [ ! -f "$state" ] || [ -L "$state" ]; then
+        if [ -f "/etc/server-setup.env.state" ] && [ ! -L "/etc/server-setup.env.state" ]; then
             state="/etc/server-setup.env.state"
         else
+            return 0
+        fi
+    fi
+    if [ "${EUID:-$(id -u)}" -eq 0 ] && command -v stat >/dev/null 2>&1; then
+        local _cp_owner _cp_perms
+        _cp_owner=$(stat -c "%u" "$state" 2>/dev/null || echo "")
+        _cp_perms=$(stat -c "%a" "$state" 2>/dev/null || echo "")
+        if [ "$_cp_owner" != "0" ] || [[ "$_cp_perms" =~ [2367]$ ]] || [[ "$_cp_perms" =~ [2367][0-7]$ ]]; then
             return 0
         fi
     fi
@@ -139,7 +159,9 @@ record_step_started() {
     [ -n "$id" ] || return 0
     load_checkpoint_state
     CHECKPOINT_FAILED="$id"
-    local state="${SAVED_CONFIG_FILE:-server-setup.env}.state" temporary key
+    local state temporary key
+    state="$(_checkpoint_state_path)"
+    [ -L "$state" ] && return 1
     temporary=$(umask 077; mktemp "${state}.tmp.XXXXXX") || return 1
     if ! {
         printf 'last=%s\n' "$CHECKPOINT_LAST"
@@ -172,7 +194,9 @@ record_step_completed() {
         CHECKPOINT_FAILED=""
         LAST_COMPLETED_STEP="${STEP_NUMBERS[$id]:-0}"
     fi
-    local state="${SAVED_CONFIG_FILE:-server-setup.env}.state" temporary key
+    local state temporary key
+    state="$(_checkpoint_state_path)"
+    [ -L "$state" ] && return 1
     temporary=$(umask 077; mktemp "${state}.tmp.XXXXXX") || return 1
     if ! {
         printf 'last=%s\n' "$CHECKPOINT_LAST"
@@ -1673,8 +1697,19 @@ if [ -d /etc/amnezia/amneziawg ]; then
     tar -czf "$BACKUP_DIR/awg_backup_${TS}.tar.gz" -C /etc/amnezia amneziawg 2>/dev/null || true
 fi
 if [ -f /etc/x-ui/x-ui.db ]; then
-    sqlite3 /etc/x-ui/x-ui.db "PRAGMA wal_checkpoint(FULL);" 2>/dev/null || true
-    cp -a /etc/x-ui/x-ui.db "$BACKUP_DIR/x-ui_backup_${TS}.db" 2>/dev/null || true
+    _db_bkp="$BACKUP_DIR/x-ui_backup_${TS}.db"
+    if command -v python3 >/dev/null 2>&1; then
+        python3 -I - /etc/x-ui/x-ui.db "$_db_bkp" << 'EOF_SQLITE_BKP' 2>/dev/null || warn "Не удалось выполнить online-backup x-ui.db через Python."
+import sqlite3, sys
+src_p, dst_p = sys.argv[1], sys.argv[2]
+with sqlite3.connect(f"file:{src_p}?mode=ro", uri=True, timeout=10.0) as src, sqlite3.connect(dst_p, timeout=10.0) as dst:
+    src.backup(dst)
+EOF_SQLITE_BKP
+    elif command -v sqlite3 >/dev/null 2>&1; then
+        sqlite3 /etc/x-ui/x-ui.db ".backup '${_db_bkp}'" 2>/dev/null || warn "Не удалось выполнить online-backup x-ui.db через sqlite3."
+    else
+        warn "Нет python3/sqlite3 для безопасного online-backup x-ui.db; резервная копия БД пропущена."
+    fi
 fi
 find "$BACKUP_DIR" -type f -mtime +28 -delete 2>/dev/null || true
 
@@ -3619,8 +3654,19 @@ if [ -d /etc/amnezia/amneziawg ]; then
     tar -czf "$BACKUP_DIR/awg_backup_${TS}.tar.gz" -C /etc/amnezia amneziawg 2>/dev/null || true
 fi
 if [ -f /etc/x-ui/x-ui.db ]; then
-    sqlite3 /etc/x-ui/x-ui.db "PRAGMA wal_checkpoint(FULL);" 2>/dev/null || true
-    cp -a /etc/x-ui/x-ui.db "$BACKUP_DIR/x-ui_backup_${TS}.db" 2>/dev/null || true
+    _db_bkp="$BACKUP_DIR/x-ui_backup_${TS}.db"
+    if command -v python3 >/dev/null 2>&1; then
+        python3 -I - /etc/x-ui/x-ui.db "$_db_bkp" << 'EOF_SQLITE_BKP' 2>/dev/null || warn "Не удалось выполнить online-backup x-ui.db через Python."
+import sqlite3, sys
+src_p, dst_p = sys.argv[1], sys.argv[2]
+with sqlite3.connect(f"file:{src_p}?mode=ro", uri=True, timeout=10.0) as src, sqlite3.connect(dst_p, timeout=10.0) as dst:
+    src.backup(dst)
+EOF_SQLITE_BKP
+    elif command -v sqlite3 >/dev/null 2>&1; then
+        sqlite3 /etc/x-ui/x-ui.db ".backup '${_db_bkp}'" 2>/dev/null || warn "Не удалось выполнить online-backup x-ui.db через sqlite3."
+    else
+        warn "Нет python3/sqlite3 для безопасного online-backup x-ui.db; резервная копия БД пропущена."
+    fi
 fi
 find "$BACKUP_DIR" -type f -mtime +28 -delete 2>/dev/null || true
 
@@ -18887,6 +18933,7 @@ ensure_node_token() {
                     2)
                         # Fallback if 3X-UI version does not support node-sync for -tokenScope
                         if [ "$target_scope" != "admin" ]; then
+                            warn "3X-UI не принял область '$target_scope'; выполняется откат на область 'admin' для '$NODE_TOKEN_NAME'."
                             arguments=(-tokenName "$NODE_TOKEN_NAME" -tokenScope admin)
                         else
                             arguments=(-tokenName "$NODE_TOKEN_NAME")
@@ -18896,7 +18943,10 @@ ensure_node_token() {
                 esac
                 token_out=$("$XUI_BIN" setting -getApiToken "${arguments[@]}" 2>&1 || true)
                 NODE_TOKEN=$(printf '%s\n' "$token_out" | awk '$1 == "apiToken:" {gsub(/\r/, "", $2); print $2; exit}')
-                [ -z "$NODE_TOKEN" ] || break
+                if [ -n "$NODE_TOKEN" ]; then
+                    [ "$attempt" -eq 2 ] && [ "$target_scope" != "admin" ] && target_scope="admin"
+                    break
+                fi
             done
         fi
         # Also handles CLI versions without named-token flags, without renaming other tokens.
@@ -19158,7 +19208,7 @@ def create_archive(archive_path: Union[str, Path], staging_dir: Union[str, Path]
 
 
 def extract_archive(archive_path: Union[str, Path], target_dir: Union[str, Path]) -> bool:
-    """Safely extract gzip-compressed tar archive with path traversal protection."""
+    """Safely extract gzip-compressed tar archive rejecting symlinks, links, devices, and traversal."""
     archive = str(archive_path)
     target = str(target_dir)
 
@@ -19167,15 +19217,23 @@ def extract_archive(archive_path: Union[str, Path], target_dir: Union[str, Path]
 
     try:
         with tarfile.open(archive, "r:gz") as tar:
+            safe_members = []
+            for m in tar.getmembers():
+                norm_name = m.name.replace("\\", "/")
+                if os.path.isabs(norm_name) or norm_name.startswith("/") or ".." in norm_name.split("/"):
+                    raise RuntimeError(f"Path Traversal detected: {m.name}")
+                mp = os.path.realpath(os.path.join(dest, norm_name))
+                if not mp.startswith(dest + os.sep) and mp != dest:
+                    raise RuntimeError(f"Path Traversal detected: {m.name}")
+                if m.islnk() or m.issym() or m.isdev() or m.isfifo():
+                    continue
+                if not (m.isfile() or m.isdir()):
+                    continue
+                safe_members.append(m)
             if hasattr(tarfile, "data_filter"):
-                tar.extractall(target, filter="data")
+                tar.extractall(target, members=safe_members, filter="data")
             else:
-                for m in tar.getmembers():
-                    mp = os.path.realpath(os.path.join(dest, m.name))
-                    if not mp.startswith(dest + os.sep) and mp != dest:
-                        raise RuntimeError(f"Path Traversal detected: {m.name}")
-                    if m.islnk() or m.issym():
-                        continue
+                for m in safe_members:
                     tar.extract(m, dest)
         return True
     except Exception as e:
@@ -19686,25 +19744,26 @@ do_restore() {
             cp -a "$staging/nextgen/mita_server_config.json" /etc/mita_server_config.json 2>/dev/null || true
         fi
         if id -u mita >/dev/null 2>&1; then
-            chown -R mita:mita /etc/mita /etc/mita_server_config.json 2>/dev/null || true
+            chown root:mita /etc/mita 2>/dev/null || chown root:root /etc/mita 2>/dev/null || true
+            chown root:mita /etc/mita/config.json /etc/mita_server_config.json 2>/dev/null || true
             chmod 750 /etc/mita 2>/dev/null || true
-            chmod 600 /etc/mita/config.json /etc/mita_server_config.json 2>/dev/null || true
+            chmod 640 /etc/mita/config.json /etc/mita_server_config.json 2>/dev/null || true
         fi
         ok "Конфигурации Next-Gen сервисов восстановлены"
     fi
 
-    # 6. Восстановление веб-диагностики
+    # 6. Восстановление веб-диагностики (без сохранения чужих владельцев/suid)
     if [ -d "$staging/diagnostics" ]; then
         if [ -d "$staging/diagnostics/diagnostics" ]; then
             mkdir -p /var/www/diagnostics
-            cp -a "$staging/diagnostics/diagnostics/"* /var/www/diagnostics/ 2>/dev/null || true
+            cp -rf -- "$staging/diagnostics/diagnostics/"* /var/www/diagnostics/ 2>/dev/null || true
         fi
         if [ -d "$staging/diagnostics/vpn-diagnostics" ]; then
             mkdir -p /usr/local/lib/vpn-diagnostics
-            cp -a "$staging/diagnostics/vpn-diagnostics/"* /usr/local/lib/vpn-diagnostics/ 2>/dev/null || true
+            cp -rf -- "$staging/diagnostics/vpn-diagnostics/"* /usr/local/lib/vpn-diagnostics/ 2>/dev/null || true
         fi
-        if [ -f "$staging/diagnostics/vpn-diagnostics.service" ]; then
-            cp -a "$staging/diagnostics/vpn-diagnostics.service" /etc/systemd/system/ 2>/dev/null || true
+        if [ -f "$staging/diagnostics/vpn-diagnostics.service" ] && [ ! -L "$staging/diagnostics/vpn-diagnostics.service" ]; then
+            cp -f -- "$staging/diagnostics/vpn-diagnostics.service" /etc/systemd/system/vpn-diagnostics.service 2>/dev/null || true
         fi
         ok "Ресурсы веб-диагностики восстановлены"
     fi
@@ -19715,7 +19774,13 @@ do_restore() {
         [ -d "$staging/ssl/letsencrypt/live" ] && cp -a "$staging/ssl/letsencrypt/live" /etc/letsencrypt/ 2>/dev/null || true
         [ -d "$staging/ssl/letsencrypt/archive" ] && cp -a "$staging/ssl/letsencrypt/archive" /etc/letsencrypt/ 2>/dev/null || true
         [ -d "$staging/ssl/letsencrypt/renewal" ] && cp -a "$staging/ssl/letsencrypt/renewal" /etc/letsencrypt/ 2>/dev/null || true
-        [ -d "$staging/ssl/letsencrypt/renewal-hooks" ] && cp -a "$staging/ssl/letsencrypt/renewal-hooks" /etc/letsencrypt/ 2>/dev/null || true
+        if [ -d "$staging/ssl/letsencrypt/renewal-hooks" ]; then
+            if [ "${RESTORE_RENEWAL_HOOKS:-0}" = "1" ]; then
+                cp -rf -- "$staging/ssl/letsencrypt/renewal-hooks" /etc/letsencrypt/ 2>/dev/null || true
+            else
+                warn "Пропущено восстановление /etc/letsencrypt/renewal-hooks (для включения укажите RESTORE_RENEWAL_HOOKS=1)."
+            fi
+        fi
         ok "Селективные сертификаты Certbot восстановлены"
     fi
     if [ -d "$staging/ssl/acme" ]; then

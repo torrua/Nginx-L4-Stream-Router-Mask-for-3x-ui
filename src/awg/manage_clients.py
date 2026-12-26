@@ -1664,7 +1664,10 @@ def restore_configs(archive_path_str: str):
                 if member.name == "server/awg0.conf":
                     f = tar.extractfile(member)
                     if f:
-                        write_backend_file(get_conf_path(), f.read().decode("utf-8"))
+                        awg_text = f.read().decode("utf-8")
+                        if re.search(r'(?mi)^\s*(PreUp|PostUp|PreDown|PostDown)\s*=', awg_text):
+                            return {"ok": False, "error": "Unsafe hook directive (PreUp/PostUp/PreDown/PostDown) in server/awg0.conf. Restore aborted."}
+                        write_backend_file(get_conf_path(), awg_text)
                 elif member.name == "clients/clientsTable.json":
                     f = tar.extractfile(member)
                     if f:

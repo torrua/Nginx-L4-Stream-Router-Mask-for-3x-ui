@@ -477,16 +477,17 @@ do_restore() {
     # 3. Восстановление AmneziaWG
     if [ -d "$staging/amnezia/amneziawg" ]; then
         mkdir -p /etc/amnezia/amneziawg
-        cp -a "$staging/amnezia/amneziawg/"* /etc/amnezia/amneziawg/ 2>/dev/null || true
+        cp -rf -- "$staging/amnezia/amneziawg/"* /etc/amnezia/amneziawg/ 2>/dev/null || true
         chmod 700 /etc/amnezia/amneziawg
-        chmod 600 /etc/amnezia/amneziawg/*.conf 2>/dev/null || true
+        chmod 600 /etc/amnezia/amneziawg/*.conf /etc/amnezia/amneziawg/*.key 2>/dev/null || true
         ok "Конфигурация AmneziaWG восстановлена"
     fi
 
     # 4. Восстановление AdGuard Home
-    if [ -f "$staging/adguard/AdGuardHome.yaml" ]; then
+    if [ -f "$staging/adguard/AdGuardHome.yaml" ] && [ ! -L "$staging/adguard/AdGuardHome.yaml" ]; then
         mkdir -p /opt/AdGuardHome
-        cp -a "$staging/adguard/AdGuardHome.yaml" /opt/AdGuardHome/AdGuardHome.yaml
+        cp -f -- "$staging/adguard/AdGuardHome.yaml" /opt/AdGuardHome/AdGuardHome.yaml
+        chmod 600 /opt/AdGuardHome/AdGuardHome.yaml 2>/dev/null || true
         ok "Конфигурация AdGuard Home восстановлена"
     fi
 
@@ -495,11 +496,11 @@ do_restore() {
         for ng_dir in sing-box shadowtls dnstt caddy wstunnel mita; do
             if [ -d "$staging/nextgen/$ng_dir" ]; then
                 mkdir -p "/etc/$ng_dir"
-                cp -a "$staging/nextgen/$ng_dir/"* "/etc/$ng_dir/" 2>/dev/null || true
+                cp -rf -- "$staging/nextgen/$ng_dir/"* "/etc/$ng_dir/" 2>/dev/null || true
             fi
         done
-        if [ -f "$staging/nextgen/mita_server_config.json" ]; then
-            cp -a "$staging/nextgen/mita_server_config.json" /etc/mita_server_config.json 2>/dev/null || true
+        if [ -f "$staging/nextgen/mita_server_config.json" ] && [ ! -L "$staging/nextgen/mita_server_config.json" ]; then
+            cp -f -- "$staging/nextgen/mita_server_config.json" /etc/mita_server_config.json 2>/dev/null || true
         fi
         if id -u mita >/dev/null 2>&1; then
             chown root:mita /etc/mita 2>/dev/null || chown root:root /etc/mita 2>/dev/null || true

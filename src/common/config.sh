@@ -47,8 +47,13 @@ load_config_data_safe() {
             return 1
         fi
         if command -v stat >/dev/null 2>&1; then
-            local perms
+            local perms owner
+            owner=$(stat -c "%u" "$env_file" 2>/dev/null || echo "")
             perms=$(stat -c "%a" "$env_file" 2>/dev/null || stat -f "%Lp" "$env_file" 2>/dev/null || true)
+            if [ -n "$owner" ] && [ "$owner" != "0" ]; then
+                echo "[ERROR] Security violation: $env_file is not owned by root (uid $owner)! Refusing to load." >&2
+                return 1
+            fi
             if [[ "$perms" =~ [2367]$ ]] || [[ "$perms" =~ [2367][0-7]$ ]]; then
                 echo "[ERROR] Security violation: $env_file is group/world-writable (mode $perms)! Refusing to load." >&2
                 return 1

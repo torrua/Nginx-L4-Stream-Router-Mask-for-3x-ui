@@ -497,7 +497,11 @@ def main():
                 os.unlink(sock_path)
             except OSError as e:
                 log.warning("Could not unlink existing socket %s: %s", sock_path, e)
-        server = UnixThreadingHTTPServer(sock_path, DiagnosticsHandler)
+        _old_umask = os.umask(0o177)
+        try:
+            server = UnixThreadingHTTPServer(sock_path, DiagnosticsHandler)
+        finally:
+            os.umask(_old_umask)
         try:
             # Grant rw access only to owner and reverse proxy group (nginx / www-data)
             import grp
@@ -510,7 +514,13 @@ def main():
                     continue
             os.chmod(sock_path, 0o660)
         except Exception as e:
-            log.warning("Could not set socket permissions/ownership: %s", e)
+            log.error("Could not set socket permissions/ownership: %s", e)
+            try:
+                server.server_close()
+                os.unlink(sock_path)
+            except OSError:
+                pass
+            sys.exit(1)
         log.info("Diagnostics backend listening on Unix socket %s", sock_path)
 
     try:

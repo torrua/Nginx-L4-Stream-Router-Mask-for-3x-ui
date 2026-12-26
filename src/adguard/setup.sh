@@ -34,9 +34,11 @@ except Exception:
         fi
         [ -n "$agh_pass_hash" ] || die "Не удалось сгенерировать bcrypt-хэш пароля для AdGuard Home."
 
-        # 4. Создание конфигурации AdGuardHome.yaml
+        # 4. Создание конфигурации AdGuardHome.yaml (строго 0600, без world-readable окна)
         mkdir -p /opt/AdGuardHome
-        cat << EOF_AGH > /opt/AdGuardHome/AdGuardHome.yaml
+        (
+            umask 077
+            cat << EOF_AGH > /opt/AdGuardHome/AdGuardHome.yaml
 http:
   address: 127.0.0.1:${PORT_AGH_WEB:-3000}
   doh:
@@ -99,6 +101,8 @@ tls:
   allow_unencrypted_doh: true
 schema_version: 28
 EOF_AGH
+        )
+        chmod 600 /opt/AdGuardHome/AdGuardHome.yaml 2>/dev/null || true
 
         # 5. Установка и запуск службы systemd
         if [ ! -x /opt/AdGuardHome/AdGuardHome ]; then

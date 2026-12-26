@@ -2124,8 +2124,13 @@ load_config_data_safe() {
             return 1
         fi
         if command -v stat >/dev/null 2>&1; then
-            local perms
+            local perms owner
+            owner=$(stat -c "%u" "$env_file" 2>/dev/null || echo "")
             perms=$(stat -c "%a" "$env_file" 2>/dev/null || stat -f "%Lp" "$env_file" 2>/dev/null || true)
+            if [ -n "$owner" ] && [ "$owner" != "0" ]; then
+                echo "[ERROR] Security violation: $env_file is not owned by root (uid $owner)! Refusing to load." >&2
+                return 1
+            fi
             if [[ "$perms" =~ [2367]$ ]] || [[ "$perms" =~ [2367][0-7]$ ]]; then
                 echo "[ERROR] Security violation: $env_file is group/world-writable (mode $perms)! Refusing to load." >&2
                 return 1
@@ -10328,7 +10333,11 @@ def main():
                 os.unlink(sock_path)
             except OSError as e:
                 log.warning("Could not unlink existing socket %s: %s", sock_path, e)
-        server = UnixThreadingHTTPServer(sock_path, DiagnosticsHandler)
+        _old_umask = os.umask(0o177)
+        try:
+            server = UnixThreadingHTTPServer(sock_path, DiagnosticsHandler)
+        finally:
+            os.umask(_old_umask)
         try:
             # Grant rw access only to owner and reverse proxy group (nginx / www-data)
             import grp
@@ -10341,7 +10350,13 @@ def main():
                     continue
             os.chmod(sock_path, 0o660)
         except Exception as e:
-            log.warning("Could not set socket permissions/ownership: %s", e)
+            log.error("Could not set socket permissions/ownership: %s", e)
+            try:
+                server.server_close()
+                os.unlink(sock_path)
+            except OSError:
+                pass
+            sys.exit(1)
         log.info("Diagnostics backend listening on Unix socket %s", sock_path)
 
     try:
@@ -12966,7 +12981,10 @@ def restore_configs(archive_path_str: str):
                 if member.name == "server/awg0.conf":
                     f = tar.extractfile(member)
                     if f:
-                        write_backend_file(get_conf_path(), f.read().decode("utf-8"))
+                        awg_text = f.read().decode("utf-8")
+                        if re.search(r'(?mi)^\s*(PreUp|PostUp|PreDown|PostDown)\s*=', awg_text):
+                            return {"ok": False, "error": "Unsafe hook directive (PreUp/PostUp/PreDown/PostDown) in server/awg0.conf. Restore aborted."}
+                        write_backend_file(get_conf_path(), awg_text)
                 elif member.name == "clients/clientsTable.json":
                     f = tar.extractfile(member)
                     if f:
@@ -18523,8 +18541,13 @@ load_config_data_safe() {
             return 1
         fi
         if command -v stat >/dev/null 2>&1; then
-            local perms
+            local perms owner
+            owner=$(stat -c "%u" "$env_file" 2>/dev/null || echo "")
             perms=$(stat -c "%a" "$env_file" 2>/dev/null || stat -f "%Lp" "$env_file" 2>/dev/null || true)
+            if [ -n "$owner" ] && [ "$owner" != "0" ]; then
+                echo "[ERROR] Security violation: $env_file is not owned by root (uid $owner)! Refusing to load." >&2
+                return 1
+            fi
             if [[ "$perms" =~ [2367]$ ]] || [[ "$perms" =~ [2367][0-7]$ ]]; then
                 echo "[ERROR] Security violation: $env_file is group/world-writable (mode $perms)! Refusing to load." >&2
                 return 1
@@ -19719,16 +19742,17 @@ do_restore() {
     # 3. Восстановление AmneziaWG
     if [ -d "$staging/amnezia/amneziawg" ]; then
         mkdir -p /etc/amnezia/amneziawg
-        cp -a "$staging/amnezia/amneziawg/"* /etc/amnezia/amneziawg/ 2>/dev/null || true
+        cp -rf -- "$staging/amnezia/amneziawg/"* /etc/amnezia/amneziawg/ 2>/dev/null || true
         chmod 700 /etc/amnezia/amneziawg
-        chmod 600 /etc/amnezia/amneziawg/*.conf 2>/dev/null || true
+        chmod 600 /etc/amnezia/amneziawg/*.conf /etc/amnezia/amneziawg/*.key 2>/dev/null || true
         ok "Конфигурация AmneziaWG восстановлена"
     fi
 
     # 4. Восстановление AdGuard Home
-    if [ -f "$staging/adguard/AdGuardHome.yaml" ]; then
+    if [ -f "$staging/adguard/AdGuardHome.yaml" ] && [ ! -L "$staging/adguard/AdGuardHome.yaml" ]; then
         mkdir -p /opt/AdGuardHome
-        cp -a "$staging/adguard/AdGuardHome.yaml" /opt/AdGuardHome/AdGuardHome.yaml
+        cp -f -- "$staging/adguard/AdGuardHome.yaml" /opt/AdGuardHome/AdGuardHome.yaml
+        chmod 600 /opt/AdGuardHome/AdGuardHome.yaml 2>/dev/null || true
         ok "Конфигурация AdGuard Home восстановлена"
     fi
 
@@ -19737,11 +19761,11 @@ do_restore() {
         for ng_dir in sing-box shadowtls dnstt caddy wstunnel mita; do
             if [ -d "$staging/nextgen/$ng_dir" ]; then
                 mkdir -p "/etc/$ng_dir"
-                cp -a "$staging/nextgen/$ng_dir/"* "/etc/$ng_dir/" 2>/dev/null || true
+                cp -rf -- "$staging/nextgen/$ng_dir/"* "/etc/$ng_dir/" 2>/dev/null || true
             fi
         done
-        if [ -f "$staging/nextgen/mita_server_config.json" ]; then
-            cp -a "$staging/nextgen/mita_server_config.json" /etc/mita_server_config.json 2>/dev/null || true
+        if [ -f "$staging/nextgen/mita_server_config.json" ] && [ ! -L "$staging/nextgen/mita_server_config.json" ]; then
+            cp -f -- "$staging/nextgen/mita_server_config.json" /etc/mita_server_config.json 2>/dev/null || true
         fi
         if id -u mita >/dev/null 2>&1; then
             chown root:mita /etc/mita 2>/dev/null || chown root:root /etc/mita 2>/dev/null || true
@@ -25011,9 +25035,11 @@ except Exception:
         fi
         [ -n "$agh_pass_hash" ] || die "Не удалось сгенерировать bcrypt-хэш пароля для AdGuard Home."
 
-        # 4. Создание конфигурации AdGuardHome.yaml
+        # 4. Создание конфигурации AdGuardHome.yaml (строго 0600, без world-readable окна)
         mkdir -p /opt/AdGuardHome
-        cat << EOF_AGH > /opt/AdGuardHome/AdGuardHome.yaml
+        (
+            umask 077
+            cat << EOF_AGH > /opt/AdGuardHome/AdGuardHome.yaml
 http:
   address: 127.0.0.1:${PORT_AGH_WEB:-3000}
   doh:
@@ -25076,6 +25102,8 @@ tls:
   allow_unencrypted_doh: true
 schema_version: 28
 EOF_AGH
+        )
+        chmod 600 /opt/AdGuardHome/AdGuardHome.yaml 2>/dev/null || true
 
         # 5. Установка и запуск службы systemd
         if [ ! -x /opt/AdGuardHome/AdGuardHome ]; then

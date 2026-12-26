@@ -643,22 +643,22 @@ if [[ "${ENABLE_ZAPRET:-n}" == "y" || "${ENABLE_ZAPRET:-0}" == "1" ]] || prompt_
         *) z_arch="x86_64" ;;
     esac
     if [ ! -x /usr/local/bin/nfqws ]; then
-        z_tmp="/tmp/zapret_staging_$$"
-        mkdir -p "$z_tmp"
+        z_tmp="$(mktemp -d "${TMPDIR:-/tmp}/zapret_staging.XXXXXX")" || { echo "Ошибка создания временного каталога для Zapret."; exit 1; }
         if download_manifest_component "zapret" "$z_tmp/zapret.tar.gz" "all"; then
-            tar -zxf "$z_tmp/zapret.tar.gz" -C "$z_tmp" --strip-components=1 2>/dev/null || true
-            if [ -f "$z_tmp/binaries/linux-${z_arch}/nfqws" ]; then
-                cp "$z_tmp/binaries/linux-${z_arch}/nfqws" /usr/local/bin/nfqws
-                chmod +x /usr/local/bin/nfqws
-            elif [ -f "$z_tmp/binaries/${z_arch}/nfqws" ]; then
-                cp "$z_tmp/binaries/${z_arch}/nfqws" /usr/local/bin/nfqws
-                chmod +x /usr/local/bin/nfqws
-            elif [ -n "$(find "$z_tmp" -name nfqws -type f 2>/dev/null)" ]; then
-                cp "$(find "$z_tmp" -name nfqws -type f | grep "${z_arch}" | head -n1 || find "$z_tmp" -name nfqws -type f | head -n1)" /usr/local/bin/nfqws
-                chmod +x /usr/local/bin/nfqws
+            if tar -zxf "$z_tmp/zapret.tar.gz" -C "$z_tmp" --strip-components=1 2>/dev/null; then
+                if [ -f "$z_tmp/binaries/linux-${z_arch}/nfqws" ] && [ ! -L "$z_tmp/binaries/linux-${z_arch}/nfqws" ]; then
+                    cp -f -- "$z_tmp/binaries/linux-${z_arch}/nfqws" /usr/local/bin/nfqws
+                    chmod +x /usr/local/bin/nfqws
+                elif [ -f "$z_tmp/binaries/${z_arch}/nfqws" ] && [ ! -L "$z_tmp/binaries/${z_arch}/nfqws" ]; then
+                    cp -f -- "$z_tmp/binaries/${z_arch}/nfqws" /usr/local/bin/nfqws
+                    chmod +x /usr/local/bin/nfqws
+                elif [ -n "$(find "$z_tmp" -name nfqws -type f 2>/dev/null)" ]; then
+                    cp -f -- "$(find "$z_tmp" -name nfqws -type f | grep "${z_arch}" | head -n1 || find "$z_tmp" -name nfqws -type f | head -n1)" /usr/local/bin/nfqws
+                    chmod +x /usr/local/bin/nfqws
+                fi
             fi
         fi
-        rm -rf "$z_tmp"
+        rm -rf -- "$z_tmp"
     fi
     qnum="${ZAPRET_QNUM:-200}"
     desync="${ZAPRET_DESYNC:-split2}"

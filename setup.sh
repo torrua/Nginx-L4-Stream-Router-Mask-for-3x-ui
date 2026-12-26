@@ -10752,19 +10752,20 @@ install_acmesh() {
     local _acme_bin="${HOME:-/root}/.acme.sh/acme.sh"
 
     if [ ! -x "$_acme_bin" ]; then
-        local acme_tmp="/tmp/acme_staging_$$"
-        mkdir -p "$acme_tmp"
+        local acme_tmp
+        acme_tmp="$(mktemp -d "${TMPDIR:-/tmp}/acme_staging.XXXXXX")" || { warn "Не удалось создать временный каталог для acme.sh."; return 1; }
         if download_manifest_component "acme.sh" "$acme_tmp/acme.tar.gz" "all"; then
-            tar -zxf "$acme_tmp/acme.tar.gz" -C "$acme_tmp" --strip-components=1 2>/dev/null || tar -zxf "$acme_tmp/acme.tar.gz" -C "$acme_tmp" 2>/dev/null || true
-            local acme_src
-            acme_src="$(find "$acme_tmp" -name acme.sh -type f 2>/dev/null | head -n1)"
-            if [ -n "$acme_src" ] && [ -f "$acme_src" ]; then
-                bash "$acme_src" --install --home "${HOME:-/root}/.acme.sh" --accountemail "$acme_mail" >/dev/null 2>&1 || true
+            if tar -zxf "$acme_tmp/acme.tar.gz" -C "$acme_tmp" --strip-components=1 2>/dev/null || tar -zxf "$acme_tmp/acme.tar.gz" -C "$acme_tmp" 2>/dev/null; then
+                local acme_src
+                acme_src="$(find "$acme_tmp" -name acme.sh -type f 2>/dev/null | head -n1)"
+                if [ -n "$acme_src" ] && [ -f "$acme_src" ] && [ ! -L "$acme_src" ]; then
+                    bash "$acme_src" --install --home "${HOME:-/root}/.acme.sh" --accountemail "$acme_mail" >/dev/null 2>&1 || true
+                fi
             fi
         else
             warn "Не удалось скачать проверенный дистрибутив acme.sh"
         fi
-        rm -rf "$acme_tmp" 2>/dev/null || true
+        rm -rf -- "$acme_tmp" 2>/dev/null || true
     fi
 
     if [ -f "$_acme_bin" ]; then
@@ -13681,33 +13682,34 @@ setup_zapret_service() {
     [ -d "$bin_dir" ] || mkdir -p "$bin_dir" 2>/dev/null || true
 
     if [ ! -x "${bin_dir}/nfqws" ]; then
-        local z_tmp="/tmp/zapret_staging_$$"
-        mkdir -p "$z_tmp"
+        local z_tmp
+        z_tmp="$(mktemp -d "${TMPDIR:-/tmp}/zapret_staging.XXXXXX")" || { warn "Не удалось создать временный каталог для Zapret."; return 1; }
         if download_manifest_component "zapret" "$z_tmp/zapret.tar.gz" "all"; then
-            tar -zxf "$z_tmp/zapret.tar.gz" -C "$z_tmp" --strip-components=1 2>/dev/null || true
-            if [ -f "$z_tmp/binaries/linux-${z_arch}/nfqws" ]; then
-                cp "$z_tmp/binaries/linux-${z_arch}/nfqws" "${bin_dir}/nfqws"
-                chmod +x "${bin_dir}/nfqws"
-            elif [ -f "$z_tmp/binaries/${z_arch}/nfqws" ]; then
-                cp "$z_tmp/binaries/${z_arch}/nfqws" "${bin_dir}/nfqws"
-                chmod +x "${bin_dir}/nfqws"
-            elif [ -n "$(find "$z_tmp" -path "*/linux-${z_arch}/*" -name nfqws -type f 2>/dev/null)" ]; then
-                cp "$(find "$z_tmp" -path "*/linux-${z_arch}/*" -name nfqws -type f | head -n1)" "${bin_dir}/nfqws"
-                chmod +x "${bin_dir}/nfqws"
-            elif [ -n "$(find "$z_tmp" -name nfqws -type f 2>/dev/null)" ]; then
-                local found_bin
-                found_bin="$(find "$z_tmp" -name nfqws -type f | grep -v "android" | head -n1 || find "$z_tmp" -name nfqws -type f | head -n1)"
-                cp "$found_bin" "${bin_dir}/nfqws"
-                chmod +x "${bin_dir}/nfqws"
-            elif [ -d "$z_tmp/nfqws" ]; then
-                make -C "$z_tmp/nfqws" >/dev/null 2>&1 || true
-                if [ -f "$z_tmp/nfqws/nfqws" ]; then
-                    cp "$z_tmp/nfqws/nfqws" "${bin_dir}/nfqws"
+            if tar -zxf "$z_tmp/zapret.tar.gz" -C "$z_tmp" --strip-components=1 2>/dev/null; then
+                if [ -f "$z_tmp/binaries/linux-${z_arch}/nfqws" ] && [ ! -L "$z_tmp/binaries/linux-${z_arch}/nfqws" ]; then
+                    cp -f -- "$z_tmp/binaries/linux-${z_arch}/nfqws" "${bin_dir}/nfqws"
                     chmod +x "${bin_dir}/nfqws"
+                elif [ -f "$z_tmp/binaries/${z_arch}/nfqws" ] && [ ! -L "$z_tmp/binaries/${z_arch}/nfqws" ]; then
+                    cp -f -- "$z_tmp/binaries/${z_arch}/nfqws" "${bin_dir}/nfqws"
+                    chmod +x "${bin_dir}/nfqws"
+                elif [ -n "$(find "$z_tmp" -path "*/linux-${z_arch}/*" -name nfqws -type f 2>/dev/null)" ]; then
+                    cp -f -- "$(find "$z_tmp" -path "*/linux-${z_arch}/*" -name nfqws -type f | head -n1)" "${bin_dir}/nfqws"
+                    chmod +x "${bin_dir}/nfqws"
+                elif [ -n "$(find "$z_tmp" -name nfqws -type f 2>/dev/null)" ]; then
+                    local found_bin
+                    found_bin="$(find "$z_tmp" -name nfqws -type f | grep -v "android" | head -n1 || find "$z_tmp" -name nfqws -type f | head -n1)"
+                    cp -f -- "$found_bin" "${bin_dir}/nfqws"
+                    chmod +x "${bin_dir}/nfqws"
+                elif [ -d "$z_tmp/nfqws" ]; then
+                    make -C "$z_tmp/nfqws" >/dev/null 2>&1 || true
+                    if [ -f "$z_tmp/nfqws/nfqws" ] && [ ! -L "$z_tmp/nfqws/nfqws" ]; then
+                        cp -f -- "$z_tmp/nfqws/nfqws" "${bin_dir}/nfqws"
+                        chmod +x "${bin_dir}/nfqws"
+                    fi
                 fi
             fi
         fi
-        rm -rf "$z_tmp" 2>/dev/null || true
+        rm -rf -- "$z_tmp" 2>/dev/null || true
     fi
 
     local qnum="${ZAPRET_QNUM:-200}"
@@ -13802,34 +13804,33 @@ setup_masque_service() {
     fi
 
     if [ ! -x "${bin_dir}/sing-box" ]; then
-        local sb_tmp="/tmp/sing-box_${sb_ver}"
-        mkdir -p "$sb_tmp"
+        local sb_tmp
+        sb_tmp="$(mktemp -d "${TMPDIR:-/tmp}/sing-box.XXXXXX")" || { warn "Не удалось создать временный каталог для sing-box."; return 1; }
         local sb_urls=()
         if is_openrc || [ "${ID:-}" = "alpine" ]; then
             sb_urls+=(
                 "https://github.com/SagerNet/sing-box/releases/download/v${sb_ver}/sing-box-${sb_ver}-linux-${sb_arch}-musl.tar.gz"
-                "https://ghfast.top/https://github.com/SagerNet/sing-box/releases/download/v${sb_ver}/sing-box-${sb_ver}-linux-${sb_arch}-musl.tar.gz"
             )
         fi
         sb_urls+=(
             "https://github.com/SagerNet/sing-box/releases/download/v${sb_ver}/sing-box-${sb_ver}-linux-${sb_arch}.tar.gz"
-            "https://ghfast.top/https://github.com/SagerNet/sing-box/releases/download/v${sb_ver}/sing-box-${sb_ver}-linux-${sb_arch}.tar.gz"
         )
         for u in "${sb_urls[@]}"; do
-            if curl -fsSL --connect-timeout 15 "$u" -o "$sb_tmp/sb.tar.gz" 2>/dev/null; then
-                tar -zxf "$sb_tmp/sb.tar.gz" -C "$sb_tmp" --strip-components=1 2>/dev/null || true
-                if [ -f "$sb_tmp/sing-box" ]; then
-                    cp "$sb_tmp/sing-box" "${bin_dir}/sing-box"
-                    chmod +x "${bin_dir}/sing-box"
-                    break
-                elif [ -n "$(find "$sb_tmp" -name sing-box -type f 2>/dev/null)" ]; then
-                    cp "$(find "$sb_tmp" -name sing-box -type f | head -n1)" "${bin_dir}/sing-box"
-                    chmod +x "${bin_dir}/sing-box"
-                    break
+            if curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 90 --max-filesize 157286400 "$u" -o "$sb_tmp/sb.tar.gz" 2>/dev/null; then
+                if tar -zxf "$sb_tmp/sb.tar.gz" -C "$sb_tmp" --strip-components=1 2>/dev/null; then
+                    if [ -f "$sb_tmp/sing-box" ] && [ ! -L "$sb_tmp/sing-box" ]; then
+                        cp -f -- "$sb_tmp/sing-box" "${bin_dir}/sing-box"
+                        chmod +x "${bin_dir}/sing-box"
+                        break
+                    elif [ -n "$(find "$sb_tmp" -name sing-box -type f 2>/dev/null)" ]; then
+                        cp -f -- "$(find "$sb_tmp" -name sing-box -type f | head -n1)" "${bin_dir}/sing-box"
+                        chmod +x "${bin_dir}/sing-box"
+                        break
+                    fi
                 fi
             fi
         done
-        rm -rf "$sb_tmp" 2>/dev/null || true
+        rm -rf -- "$sb_tmp" 2>/dev/null || true
     fi
 
     local masque_p="${MASQUE_PORT:-8449}"
@@ -14043,19 +14044,20 @@ setup_wstunnel_service() {
     [ -d "$bin_dir" ] || mkdir -p "$bin_dir" 2>/dev/null || true
 
     if [ ! -x "${bin_dir}/wstunnel" ]; then
-        local ws_tmp="/tmp/wstunnel_staging_$$"
-        mkdir -p "$ws_tmp"
+        local ws_tmp
+        ws_tmp="$(mktemp -d "${TMPDIR:-/tmp}/wstunnel_staging.XXXXXX")" || { warn "Не удалось создать временный каталог для wstunnel."; return 1; }
         if download_manifest_component "wstunnel" "$ws_tmp/wstunnel.tar.gz" "$ws_arch"; then
-            tar -zxf "$ws_tmp/wstunnel.tar.gz" -C "$ws_tmp" 2>/dev/null || true
-            if [ -f "$ws_tmp/wstunnel" ]; then
-                cp "$ws_tmp/wstunnel" "${bin_dir}/wstunnel"
-                chmod +x "${bin_dir}/wstunnel"
-            elif [ -n "$(find "$ws_tmp" -name wstunnel -type f 2>/dev/null)" ]; then
-                cp "$(find "$ws_tmp" -name wstunnel -type f | head -n1)" "${bin_dir}/wstunnel"
-                chmod +x "${bin_dir}/wstunnel"
+            if tar -zxf "$ws_tmp/wstunnel.tar.gz" -C "$ws_tmp" 2>/dev/null; then
+                if [ -f "$ws_tmp/wstunnel" ] && [ ! -L "$ws_tmp/wstunnel" ]; then
+                    cp -f -- "$ws_tmp/wstunnel" "${bin_dir}/wstunnel"
+                    chmod +x "${bin_dir}/wstunnel"
+                elif [ -n "$(find "$ws_tmp" -name wstunnel -type f 2>/dev/null)" ]; then
+                    cp -f -- "$(find "$ws_tmp" -name wstunnel -type f | head -n1)" "${bin_dir}/wstunnel"
+                    chmod +x "${bin_dir}/wstunnel"
+                fi
             fi
         fi
-        rm -rf "$ws_tmp" 2>/dev/null || true
+        rm -rf -- "$ws_tmp" 2>/dev/null || true
     fi
 
     local ws_port="${WSTUNNEL_PORT:-8080}"
@@ -14148,29 +14150,28 @@ setup_naive_service() {
     fi
 
     if [ ! -x "$caddy_bin" ]; then
-        local caddy_tmp="/tmp/caddy_naive_$$"
-        mkdir -p "$caddy_tmp"
+        local caddy_tmp
+        caddy_tmp="$(mktemp -d "${TMPDIR:-/tmp}/caddy_naive.XXXXXX")" || { warn "Не удалось создать временный каталог для caddy-naive."; return 1; }
         local rel_ver="${SCRIPT_VERSION:-v9.1.0}"
         [[ "$rel_ver" == "v9.7.4" ]] && rel_ver="v9.1.0"
         [[ "$rel_ver" != v* ]] && rel_ver="v${rel_ver}"
         local dl_url="https://github.com/torrua/Nginx-L4-Stream-Router-Mask-for-3x-ui/releases/download/${rel_ver}/caddy-naive-linux-${caddy_arch}.tar.gz"
-        local dl_mirror="https://ghfast.top/${dl_url}"
         local dl_fallback="https://github.com/torrua/Nginx-L4-Stream-Router-Mask-for-3x-ui/releases/download/v9.1.0/caddy-naive-linux-${caddy_arch}.tar.gz"
-        if curl -fsSL --connect-timeout 15 "$dl_url" -o "$caddy_tmp/caddy.tar.gz" 2>/dev/null || \
-           curl -fsSL --connect-timeout 15 "$dl_mirror" -o "$caddy_tmp/caddy.tar.gz" 2>/dev/null || \
-           curl -fsSL --connect-timeout 15 "$dl_fallback" -o "$caddy_tmp/caddy.tar.gz" 2>/dev/null; then
-            tar -zxf "$caddy_tmp/caddy.tar.gz" -C "$caddy_tmp" 2>/dev/null || true
-            if [ -f "$caddy_tmp/caddy-naive" ]; then
-                cp "$caddy_tmp/caddy-naive" "${bin_dir}/caddy-naive"
-                chmod +x "${bin_dir}/caddy-naive"
-                caddy_bin="${bin_dir}/caddy-naive"
-            elif [ -f "$caddy_tmp/caddy" ]; then
-                cp "$caddy_tmp/caddy" "${bin_dir}/caddy-naive"
-                chmod +x "${bin_dir}/caddy-naive"
-                caddy_bin="${bin_dir}/caddy-naive"
+        if curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 90 --max-filesize 157286400 "$dl_url" -o "$caddy_tmp/caddy.tar.gz" 2>/dev/null || \
+           curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 90 --max-filesize 157286400 "$dl_fallback" -o "$caddy_tmp/caddy.tar.gz" 2>/dev/null; then
+            if tar -zxf "$caddy_tmp/caddy.tar.gz" -C "$caddy_tmp" 2>/dev/null; then
+                if [ -f "$caddy_tmp/caddy-naive" ] && [ ! -L "$caddy_tmp/caddy-naive" ]; then
+                    cp -f -- "$caddy_tmp/caddy-naive" "${bin_dir}/caddy-naive"
+                    chmod +x "${bin_dir}/caddy-naive"
+                    caddy_bin="${bin_dir}/caddy-naive"
+                elif [ -f "$caddy_tmp/caddy" ] && [ ! -L "$caddy_tmp/caddy" ]; then
+                    cp -f -- "$caddy_tmp/caddy" "${bin_dir}/caddy-naive"
+                    chmod +x "${bin_dir}/caddy-naive"
+                    caddy_bin="${bin_dir}/caddy-naive"
+                fi
             fi
         fi
-        rm -rf "$caddy_tmp" 2>/dev/null || true
+        rm -rf -- "$caddy_tmp" 2>/dev/null || true
     fi
 
     local naive_port="${NAIVE_PORT:-8446}"
@@ -14318,25 +14319,24 @@ setup_dnstt_service() {
     fi
 
     if [ ! -x "$dnstt_bin" ]; then
-        local dnstt_tmp="/tmp/dnstt_$$"
-        mkdir -p "$dnstt_tmp"
+        local dnstt_tmp
+        dnstt_tmp="$(mktemp -d "${TMPDIR:-/tmp}/dnstt.XXXXXX")" || { warn "Не удалось создать временный каталог для dnstt."; return 1; }
         local rel_ver="${SCRIPT_VERSION:-v9.1.0}"
         [[ "$rel_ver" == "v9.7.4" ]] && rel_ver="v9.1.0"
         [[ "$rel_ver" != v* ]] && rel_ver="v${rel_ver}"
         local dl_url="https://github.com/torrua/Nginx-L4-Stream-Router-Mask-for-3x-ui/releases/download/${rel_ver}/dnstt-server-linux-${dnstt_arch}.tar.gz"
-        local dl_mirror="https://ghfast.top/${dl_url}"
         local dl_fallback="https://github.com/torrua/Nginx-L4-Stream-Router-Mask-for-3x-ui/releases/download/v9.1.0/dnstt-server-linux-${dnstt_arch}.tar.gz"
-        if curl -fsSL --connect-timeout 15 "$dl_url" -o "$dnstt_tmp/dnstt.tar.gz" 2>/dev/null || \
-           curl -fsSL --connect-timeout 15 "$dl_mirror" -o "$dnstt_tmp/dnstt.tar.gz" 2>/dev/null || \
-           curl -fsSL --connect-timeout 15 "$dl_fallback" -o "$dnstt_tmp/dnstt.tar.gz" 2>/dev/null; then
-            tar -zxf "$dnstt_tmp/dnstt.tar.gz" -C "$dnstt_tmp" 2>/dev/null || true
-            if [ -f "$dnstt_tmp/dnstt-server" ]; then
-                cp "$dnstt_tmp/dnstt-server" "${bin_dir}/dnstt-server"
-                chmod +x "${bin_dir}/dnstt-server"
-                dnstt_bin="${bin_dir}/dnstt-server"
+        if curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 90 --max-filesize 157286400 "$dl_url" -o "$dnstt_tmp/dnstt.tar.gz" 2>/dev/null || \
+           curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 90 --max-filesize 157286400 "$dl_fallback" -o "$dnstt_tmp/dnstt.tar.gz" 2>/dev/null; then
+            if tar -zxf "$dnstt_tmp/dnstt.tar.gz" -C "$dnstt_tmp" 2>/dev/null; then
+                if [ -f "$dnstt_tmp/dnstt-server" ] && [ ! -L "$dnstt_tmp/dnstt-server" ]; then
+                    cp -f -- "$dnstt_tmp/dnstt-server" "${bin_dir}/dnstt-server"
+                    chmod +x "${bin_dir}/dnstt-server"
+                    dnstt_bin="${bin_dir}/dnstt-server"
+                fi
             fi
         fi
-        rm -rf "$dnstt_tmp" 2>/dev/null || true
+        rm -rf -- "$dnstt_tmp" 2>/dev/null || true
     fi
 
     if [ ! -x "$dnstt_bin" ] && command -v go >/dev/null 2>&1; then
@@ -14623,20 +14623,19 @@ setup_mieru_service() {
 
     if [ ! -x "$mita_bin" ]; then
         local mita_ver="3.41.0"
-        local mita_tmp="/tmp/mita_${mita_ver}_$$"
-        mkdir -p "$mita_tmp"
+        local mita_tmp
+        mita_tmp="$(mktemp -d "${TMPDIR:-/tmp}/mita.XXXXXX")" || { warn "Не удалось создать временный каталог для mita."; return 1; }
         local dl_url="https://github.com/enfein/mieru/releases/download/v${mita_ver}/mita_${mita_ver}_linux_${mita_arch}.tar.gz"
-        local dl_mirror="https://ghfast.top/${dl_url}"
-        if curl -fsSL --connect-timeout 15 "$dl_url" -o "$mita_tmp/mita.tar.gz" 2>/dev/null || \
-           curl -fsSL --connect-timeout 15 "$dl_mirror" -o "$mita_tmp/mita.tar.gz" 2>/dev/null; then
-            tar -zxf "$mita_tmp/mita.tar.gz" -C "$mita_tmp" 2>/dev/null || true
-            if [ -f "$mita_tmp/mita" ]; then
-                cp "$mita_tmp/mita" "${bin_dir}/mita"
-                chmod +x "${bin_dir}/mita"
-                mita_bin="${bin_dir}/mita"
+        if curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 90 --max-filesize 157286400 "$dl_url" -o "$mita_tmp/mita.tar.gz" 2>/dev/null; then
+            if tar -zxf "$mita_tmp/mita.tar.gz" -C "$mita_tmp" 2>/dev/null; then
+                if [ -f "$mita_tmp/mita" ] && [ ! -L "$mita_tmp/mita" ]; then
+                    cp -f -- "$mita_tmp/mita" "${bin_dir}/mita"
+                    chmod +x "${bin_dir}/mita"
+                    mita_bin="${bin_dir}/mita"
+                fi
             fi
         fi
-        rm -rf "$mita_tmp" 2>/dev/null || true
+        rm -rf -- "$mita_tmp" 2>/dev/null || true
     fi
 
     if [ ! -x "$mita_bin" ]; then
@@ -24599,12 +24598,12 @@ install_step_adguard() {
                 *) m_arch="x86_64" ;;
             esac
 
-            local agh_tmp="/tmp/agh_staging_$$"
-            mkdir -p "$agh_tmp"
+            local agh_tmp
+            agh_tmp="$(mktemp -d "${TMPDIR:-/tmp}/agh_staging.XXXXXX")" || die "Не удалось создать временный каталог для AdGuard Home."
             if download_manifest_component "AdGuardHome" "$agh_tmp/agh.tar.gz" "$m_arch"; then
-                tar -zxf "$agh_tmp/agh.tar.gz" -C /opt/ >/dev/null 2>&1
+                tar -zxf "$agh_tmp/agh.tar.gz" -C /opt/ >/dev/null 2>&1 || { rm -rf -- "$agh_tmp"; die "Ошибка распаковки AdGuard Home."; }
             fi
-            rm -rf "$agh_tmp"
+            rm -rf -- "$agh_tmp"
         fi
 
         # 3. Генерация bcrypt-хэша пароля через Python3 (без сторонних пакетов Apache)

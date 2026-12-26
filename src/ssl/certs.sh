@@ -86,19 +86,20 @@ install_acmesh() {
     local _acme_bin="${HOME:-/root}/.acme.sh/acme.sh"
 
     if [ ! -x "$_acme_bin" ]; then
-        local acme_tmp="/tmp/acme_staging_$$"
-        mkdir -p "$acme_tmp"
+        local acme_tmp
+        acme_tmp="$(mktemp -d "${TMPDIR:-/tmp}/acme_staging.XXXXXX")" || { warn "Не удалось создать временный каталог для acme.sh."; return 1; }
         if download_manifest_component "acme.sh" "$acme_tmp/acme.tar.gz" "all"; then
-            tar -zxf "$acme_tmp/acme.tar.gz" -C "$acme_tmp" --strip-components=1 2>/dev/null || tar -zxf "$acme_tmp/acme.tar.gz" -C "$acme_tmp" 2>/dev/null || true
-            local acme_src
-            acme_src="$(find "$acme_tmp" -name acme.sh -type f 2>/dev/null | head -n1)"
-            if [ -n "$acme_src" ] && [ -f "$acme_src" ]; then
-                bash "$acme_src" --install --home "${HOME:-/root}/.acme.sh" --accountemail "$acme_mail" >/dev/null 2>&1 || true
+            if tar -zxf "$acme_tmp/acme.tar.gz" -C "$acme_tmp" --strip-components=1 2>/dev/null || tar -zxf "$acme_tmp/acme.tar.gz" -C "$acme_tmp" 2>/dev/null; then
+                local acme_src
+                acme_src="$(find "$acme_tmp" -name acme.sh -type f 2>/dev/null | head -n1)"
+                if [ -n "$acme_src" ] && [ -f "$acme_src" ] && [ ! -L "$acme_src" ]; then
+                    bash "$acme_src" --install --home "${HOME:-/root}/.acme.sh" --accountemail "$acme_mail" >/dev/null 2>&1 || true
+                fi
             fi
         else
             warn "Не удалось скачать проверенный дистрибутив acme.sh"
         fi
-        rm -rf "$acme_tmp" 2>/dev/null || true
+        rm -rf -- "$acme_tmp" 2>/dev/null || true
     fi
 
     if [ -f "$_acme_bin" ]; then

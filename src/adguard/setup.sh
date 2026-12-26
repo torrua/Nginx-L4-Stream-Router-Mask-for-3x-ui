@@ -12,12 +12,12 @@
                 *) m_arch="x86_64" ;;
             esac
 
-            local agh_tmp="/tmp/agh_staging_$$"
-            mkdir -p "$agh_tmp"
+            local agh_tmp
+            agh_tmp="$(mktemp -d "${TMPDIR:-/tmp}/agh_staging.XXXXXX")" || die "Не удалось создать временный каталог для AdGuard Home."
             if download_manifest_component "AdGuardHome" "$agh_tmp/agh.tar.gz" "$m_arch"; then
-                tar -zxf "$agh_tmp/agh.tar.gz" -C /opt/ >/dev/null 2>&1
+                tar -zxf "$agh_tmp/agh.tar.gz" -C /opt/ >/dev/null 2>&1 || { rm -rf -- "$agh_tmp"; die "Ошибка распаковки AdGuard Home."; }
             fi
-            rm -rf "$agh_tmp"
+            rm -rf -- "$agh_tmp"
         fi
 
         # 3. Генерация bcrypt-хэша пароля через Python3 (без сторонних пакетов Apache)

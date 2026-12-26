@@ -167,13 +167,11 @@ resolve_ssl_cert_paths() {
 
 detect_server_location_prefix() {
     local cache_file="/run/setup_mask_server_prefix"
-    if [ ! -d /run ] || ! touch /run/.test_w 2>/dev/null; then
-        cache_file="/tmp/setup_mask_server_prefix"
-    else
-        rm -f /run/.test_w 2>/dev/null || true
+    if [ ! -d /run ] || [ ! -w /run ]; then
+        cache_file=""
     fi
 
-    if [ -f "$cache_file" ]; then
+    if [ -n "$cache_file" ] && [ -f "$cache_file" ] && [ ! -L "$cache_file" ]; then
         local cached
         cached="$(cat "$cache_file" 2>/dev/null | tr -d '\r\n')"
         if [ -n "$cached" ]; then
@@ -261,7 +259,7 @@ EOF_GEO_PY
     fi
 
     if [ -n "$detected" ]; then
-        printf '%s\n' "$detected" > "$cache_file" 2>/dev/null || true
+        [ -n "$cache_file" ] && printf '%s\n' "$detected" > "$cache_file" 2>/dev/null || true
         printf '%s\n' "$detected"
         return 0
     fi

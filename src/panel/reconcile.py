@@ -265,10 +265,10 @@ server_prefix = os.environ.get("SERVER_PREFIX", "").strip()
 if server_prefix.lower() in ("-", "none", "off", "no"):
     server_prefix = ""
 elif server_prefix.lower() == "auto":
-    _cache_p = "/run/setup_mask_server_prefix" if os.path.isdir("/run") else "/tmp/setup_mask_server_prefix"
+    _cache_p = "/run/setup_mask_server_prefix"
     _resolved = ""
     try:
-        if os.path.exists(_cache_p):
+        if os.path.isdir("/run") and os.path.isfile(_cache_p) and not os.path.islink(_cache_p):
             with open(_cache_p, "r", encoding="utf-8") as _f:
                 _resolved = _f.read().strip()
     except Exception:
@@ -1844,9 +1844,13 @@ if not dry_run:
 
     # Сохранение параметров единого клиента во временный файл в /run (tmpfs) с безопасными правами
     try:
-        run_file = "/run/3xui_unified_client.env" if os.path.isdir("/run") else "/tmp/3xui_unified_client.env"
+        run_file = "/run/3xui_unified_client.env"
+        _run_dir = os.path.dirname(run_file)
+        if not _run_dir or not os.path.isdir(_run_dir) or os.path.islink(run_file):
+            raise OSError("Unsafe or missing runtime directory")
         old_umask = os.umask(0o077)
-        with open(run_file, "w") as f:
+        _rf_fd = os.open(run_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(_rf_fd, "w") as f:
             f.write(f"PRIMARY_DOMAIN={shlex.quote(str(domain))}\n")
             f.write(f"PANEL_PATH={shlex.quote(str(panel_path))}\n")
             f.write(f"UNIFIED_CLIENT_TAG={shlex.quote(str(unified_email))}\n")

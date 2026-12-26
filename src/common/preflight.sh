@@ -99,13 +99,11 @@ get_wan_ip() {
         return 0
     fi
     local cache_file="/run/setup_mask_wan_ip"
-    if [ ! -d /run ] || ! touch /run/.test_w 2>/dev/null; then
-        cache_file="/tmp/setup_mask_wan_ip"
-    else
-        rm -f /run/.test_w 2>/dev/null || true
+    if [ ! -d /run ] || [ ! -w /run ]; then
+        cache_file=""
     fi
 
-    if [ -f "$cache_file" ]; then
+    if [ -n "$cache_file" ] && [ -f "$cache_file" ] && [ ! -L "$cache_file" ]; then
         local cached
         cached=$(cat "$cache_file" 2>/dev/null | tr -d '[:space:]' || true)
         if [ -n "$cached" ] && [[ "$cached" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -127,7 +125,7 @@ get_wan_ip() {
 
     if [ -n "$ip_val" ]; then
         WAN_IP="$ip_val"
-        echo "$WAN_IP" > "$cache_file" 2>/dev/null || true
+        [ -n "$cache_file" ] && echo "$WAN_IP" > "$cache_file" 2>/dev/null || true
     fi
     echo "${WAN_IP:-127.0.0.1}"
 }

@@ -1101,24 +1101,24 @@ EOF_MIERU_MGR
 
 deploy_native_nextgen_services() {
     if is_true "${ENABLE_ZAPRET:-0}"; then
-        setup_zapret_service
+        setup_zapret_service || warn "Служба Zapret пропущена из-за ошибки настройки."
     fi
     if is_true "${ENABLE_MASQUE:-0}"; then
-        setup_masque_service
+        setup_masque_service || warn "Служба MASQUE пропущена из-за ошибки настройки."
     fi
     if is_true "${ENABLE_SHADOWTLS:-0}"; then
-        setup_shadowtls_service
+        setup_shadowtls_service || warn "Служба ShadowTLS пропущена из-за ошибки настройки."
     fi
     if is_true "${ENABLE_WSTUNNEL:-0}"; then
-        setup_wstunnel_service
+        setup_wstunnel_service || warn "Служба Wstunnel пропущена из-за ошибки настройки."
     fi
     if is_true "${ENABLE_NAIVE:-0}"; then
-        setup_naive_service
+        setup_naive_service || warn "Служба NaïveProxy пропущена из-за ошибки настройки."
     fi
     if is_true "${ENABLE_DNSTT:-0}"; then
-        setup_dnstt_service
+        setup_dnstt_service || warn "Служба DNSTT пропущена из-за ошибки настройки."
     fi
     if is_true "${ENABLE_MIERU:-0}"; then
-        setup_mieru_service
+        setup_mieru_service || warn "Служба Mieru пропущена из-за ошибки настройки."
     fi
 }

@@ -5,8 +5,17 @@ install_step_panel() {
     if ! command -v x-ui >/dev/null 2>&1 && [ ! -f /etc/x-ui/x-ui.db ] && [ ! -f /usr/local/x-ui/bin/x-ui.db ]; then
         install_3xui_core_task() {
             export DEBIAN_FRONTEND=noninteractive
-            curl -Ls --connect-timeout 15 https://raw.githubusercontent.com/mhsanaei/3x-ui/master/install.sh -o /tmp/install_3xui.sh
-            printf "n\n" | bash /tmp/install_3xui.sh
+            local xui_inst
+            xui_inst="$(mktemp "${TMPDIR:-/tmp}/install_3xui.XXXXXX.sh")" || return 1
+            if ! curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 \
+                https://raw.githubusercontent.com/mhsanaei/3x-ui/master/install.sh -o "$xui_inst"; then
+                rm -f -- "$xui_inst"
+                return 1
+            fi
+            local rc=0
+            printf "n\n" | bash "$xui_inst" || rc=$?
+            rm -f -- "$xui_inst"
+            return "$rc"
         }
         run_with_spinner "Установка официального ядра 3X-UI (mhsanaei)" install_3xui_core_task || die "Ошибка установки ядра 3X-UI."
         apply_xui_memory_limits 2>/dev/null || true
@@ -32,7 +41,9 @@ install_step_panel() {
 
     if [ -n "$CONFIG_EXEC" ] || command -v configure_3xui_panel >/dev/null 2>&1; then
         if is_true "${ENABLE_NODE_TOKEN:-y}"; then
-            NODE_ENV_FILE="${NODE_ENV_FILE:-$(umask 077; mktemp "${TMPDIR:-/tmp}/3xui-node.XXXXXX")}"
+            if [ -z "${NODE_ENV_FILE:-}" ]; then
+                NODE_ENV_FILE="$(umask 077; mktemp "${TMPDIR:-/tmp}/3xui-node.XXXXXX")" || die "Не удалось создать временный файл для API-ключа ноды."
+            fi
         fi
         run_configure_3xui_task() {
             export ENABLE_WARP
@@ -137,8 +148,10 @@ install_step_panel() {
                         --panel-port "${PANEL_PORT:-10443}" \
                         --sub-port "${SUB_PORT:-55443}" \
                         --xhttp-port "${XHTTP_STREAM_PORT:-50443}" \
-                        --output "$dokploy_dynamic_dir/vpn.yml" 2>/dev/null || true
+                        --output "$dokploy_dynamic_dir/vpn.yml" 2>/dev/null || warn "Не удалось сгенерировать $dokploy_dynamic_dir/vpn.yml."
                     ok "Маршруты Dokploy Traefik автоматически применены: $dokploy_dynamic_dir/vpn.yml"
+                else
+                    warn "Скрипт dokploy_traefik.py не найден или не прошёл проверку владельца/прав; $dokploy_dynamic_dir/vpn.yml не обновлён."
                 fi
             fi
         fi

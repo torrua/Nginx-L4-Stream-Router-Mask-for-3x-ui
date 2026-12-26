@@ -7,8 +7,10 @@ install_step_kernel() {
 }
 
 install_step_security() {
-    local_active_ssh="${SSH_ACTIVE_PORT:-22}"
-    local_target_ssh="${SSH_PORT:-$local_active_ssh}"
+    local local_active_ssh="${SSH_ACTIVE_PORT:-22}"
+    local local_target_ssh="${SSH_PORT:-$local_active_ssh}"
+    [[ "$local_active_ssh" =~ ^[0-9]+$ ]] || local_active_ssh=22
+    [[ "$local_target_ssh" =~ ^[0-9]+$ ]] || local_target_ssh="$local_active_ssh"
     if is_true "${ENABLE_HOST_SECURITY:-n}" || [ "$local_target_ssh" -ne "$local_active_ssh" ] || is_true "${ENABLE_FAIL2BAN:-n}" || is_true "${DISABLE_PASSWORD_AUTH:-n}" || [ -n "${SSH_PUBLIC_KEY:-}" ]; then
         if [ -n "${SSH_PUBLIC_KEY:-}" ]; then
             add_authorized_key "$SSH_PUBLIC_KEY" "root"

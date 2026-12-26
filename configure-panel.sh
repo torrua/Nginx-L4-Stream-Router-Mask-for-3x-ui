@@ -7339,7 +7339,7 @@ x_str = {
     "xhttpSettings": {
         "path": f"/{xhttp_path.strip('/')}/", "host": vless_target_dom, "mode": "auto",
         "noSSEHeader": True,
-        "xPaddingBytes": "100-500", "xPaddingObfsMode": False, "xPaddingKey": "",
+        "xPaddingBytes": "100-500", "xPaddingObfsMode": True, "xPaddingKey": "",
         "xmux": {
             "maxConcurrency": "0",
             "maxConnections": "1-3",
@@ -7388,9 +7388,13 @@ if enable_hy2:
         hy2_has_cert = True
 
     h_set = {"clients": [{"id": unified_hy2_pass, "auth": unified_hy2_pass, "password": unified_hy2_pass, "email": unified_email, "subId": unified_sub_id, "enable": True}], "version": 2}
+    _hy2_settings = {"version": 2, "udpIdleTimeout": 60, "masquerade": {"type": "proxy", "url": "http://127.0.0.1:80"}}
+    _hy2_obfs_pw = os.environ.get("HYSTERIA2_OBFS_PASSWORD", "").strip()
+    if _hy2_obfs_pw:
+        _hy2_settings["obfs"] = {"type": "salamander", "password": _hy2_obfs_pw}
     h_str = {
         "network": "hysteria",
-        "hysteriaSettings": {"version": 2, "udpIdleTimeout": 60, "masquerade": {"type": "proxy", "url": "http://127.0.0.1:80"}},
+        "hysteriaSettings": _hy2_settings,
         "security": "tls",
         "tlsSettings": {
             "serverName": hy2_domain, "minVersion": "1.3", "maxVersion": "1.3",

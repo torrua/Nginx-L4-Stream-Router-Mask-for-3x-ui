@@ -2904,17 +2904,16 @@ save_session_state() {
     else
         ADMIN_USERNAME="${ADMIN_USERNAME:-admin}"
     fi
-    # Strip CR/LF and escape double-quote metacharacters for serialized fields
+    # Strip CR/LF and escape double-quote metacharacters for serialized fields in place
     ADMIN_USERNAME="${ADMIN_USERNAME//$'\r'/}"
     ADMIN_USERNAME="${ADMIN_USERNAME//$'\n'/}"
+    ADMIN_USERNAME="${ADMIN_USERNAME//\\/\\\\}"; ADMIN_USERNAME="${ADMIN_USERNAME//\"/\\\"}"; ADMIN_USERNAME="${ADMIN_USERNAME//\`/}"; ADMIN_USERNAME="${ADMIN_USERNAME//\$/}"
     _save_panel_path="${_save_panel_path//$'\r'/}"
     _save_panel_path="${_save_panel_path//$'\n'/}"
-    local _esc_admin_username _esc_panel_path _esc_sub_path _esc_sub_clash_path _esc_xhttp_path
-    _esc_admin_username="${ADMIN_USERNAME//\\/\\\\}"; _esc_admin_username="${_esc_admin_username//\"/\\\"}"; _esc_admin_username="${_esc_admin_username//\`/}"; _esc_admin_username="${_esc_admin_username//\$/}"
-    _esc_panel_path="${_save_panel_path//\\/\\\\}"; _esc_panel_path="${_esc_panel_path//\"/\\\"}"; _esc_panel_path="${_esc_panel_path//\`/}"; _esc_panel_path="${_esc_panel_path//\$/}"
-    _esc_sub_path="${_save_sub_path//$'\r'/}"; _esc_sub_path="${_esc_sub_path//$'\n'/}"; _esc_sub_path="${_esc_sub_path//\"/\\\"}"
-    _esc_sub_clash_path="${_save_sub_clash_path//$'\r'/}"; _esc_sub_clash_path="${_esc_sub_clash_path//$'\n'/}"; _esc_sub_clash_path="${_esc_sub_clash_path//\"/\\\"}"
-    _esc_xhttp_path="${_save_xhttp_path//$'\r'/}"; _esc_xhttp_path="${_esc_xhttp_path//$'\n'/}"; _esc_xhttp_path="${_esc_xhttp_path//\"/\\\"}"
+    _save_panel_path="${_save_panel_path//\\/\\\\}"; _save_panel_path="${_save_panel_path//\"/\\\"}"; _save_panel_path="${_save_panel_path//\`/}"; _save_panel_path="${_save_panel_path//\$/}"
+    _save_sub_path="${_save_sub_path//$'\r'/}"; _save_sub_path="${_save_sub_path//$'\n'/}"; _save_sub_path="${_save_sub_path//\"/\\\"}"
+    _save_sub_clash_path="${_save_sub_clash_path//$'\r'/}"; _save_sub_clash_path="${_save_sub_clash_path//$'\n'/}"; _save_sub_clash_path="${_save_sub_clash_path//\"/\\\"}"
+    _save_xhttp_path="${_save_xhttp_path//$'\r'/}"; _save_xhttp_path="${_save_xhttp_path//$'\n'/}"; _save_xhttp_path="${_save_xhttp_path//\"/\\\"}"
 
     local save_tmp
     save_tmp=$(mktemp "${save_path}.tmp.XXXXXX") || { umask "$old_umask"; return 1; }
@@ -2956,18 +2955,18 @@ CREDS_SETUP_MODE="${CREDS_SETUP_MODE:-0}"
 REALITY_FALLBACK_PORT="${REALITY_FALLBACK_PORT:-9443}"
 
 PANEL_PORT="${PANEL_PORT:-10443}"
-PANEL_PATH="${_esc_panel_path}"
-PANEL_PUBLIC_URL="https://${PRIMARY_DOMAIN:-}/${_esc_panel_path}/"
+PANEL_PATH="${_save_panel_path}"
+PANEL_PUBLIC_URL="https://${PRIMARY_DOMAIN:-}/${_save_panel_path}/"
 PANEL_EXTERNAL_PORT="443"
-ADMIN_USERNAME="${_esc_admin_username}"
+ADMIN_USERNAME="${ADMIN_USERNAME:-admin}"
 ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
 SERVER_PREFIX="${SERVER_PREFIX:-Server}"
 SUB_PORT="${SUB_PORT:-55443}"
-SUB_PATH="${_esc_sub_path}"
-SUB_CLASH_PATH="${_esc_sub_clash_path}"
+SUB_PATH="${_save_sub_path}"
+SUB_CLASH_PATH="${_save_sub_clash_path}"
 SUB_TITLE="${SUB_TITLE:-${SERVER_PREFIX:-Server}}"
 XHTTP_STREAM_PORT="${XHTTP_STREAM_PORT:-50443}"
-XHTTP_STREAM_PATH="${_esc_xhttp_path}"
+XHTTP_STREAM_PATH="${_save_xhttp_path}"
 
 ENABLE_HY2="$hy2_save"
 HY2_PORT="${HY2_PORT:-443}"
@@ -10945,7 +10944,13 @@ install_amneziawg_packages_task() {
             local kmod_tmp="/tmp/amneziawg-kmod-$$"
             if git clone --depth 1 https://github.com/amnezia-vpn/amneziawg-linux-kernel-module.git "$kmod_tmp" 2>/dev/null; then
                 patch_amnezia_dkms_kernel_compat "$kmod_tmp"
-                make -C "$kmod_tmp/src" KERNELDIR="$kbuild_dir" >/dev/null 2>&1 || true
+                local _awg_make_jobs=""
+                local _awg_ram_mb
+                _awg_ram_mb=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)
+                if [ "${_awg_ram_mb:-0}" -gt 0 ] && [ "$_awg_ram_mb" -lt 1800 ]; then
+                    _awg_make_jobs="-j1"
+                fi
+                make ${_awg_make_jobs} -C "$kmod_tmp/src" KERNELDIR="$kbuild_dir" >/dev/null 2>&1 || true
                 if [ -f "$kmod_tmp/src/amneziawg.ko" ]; then
                     local mod_dest="/lib/modules/$(uname -r)/extra"
                     mkdir -p "$mod_dest" 2>/dev/null || true
@@ -11349,6 +11354,132 @@ HEADER_PROTECTION_KEY = (
     or os.environ.get("AWG_HEADER_PROTECTION_KEY")
     or ""
 )
+
+_AWG_SIGNATURE_TAGS = frozenset({"b", "c", "t", "r", "rc", "rd", "d", "ds", "dz"})
+_AWG_RANGE_FIELDS = (
+    "ContentPaddingAddition", "RekeyAfterTime", "RekeyTimeout",
+    "RejectAfterTime", "KeepaliveTimeout", "MaxHandshakeAttempts",
+)
+
+
+def _awg_parse_uint(value: str, maximum: int) -> int | None:
+    s = str(value).strip()
+    if not re.fullmatch(r"[0-9]+", s):
+        return None
+    n = int(s, 10)
+    return n if 0 <= n <= maximum else None
+
+
+def _awg_parse_range(value: str, allow_single: bool = True) -> tuple[int, int] | None:
+    parts = str(value).strip().split("-")
+    if len(parts) == 1 and allow_single:
+        v = _awg_parse_uint(parts[0], 4294967295)
+        return (v, v) if v is not None else None
+    if len(parts) != 2:
+        return None
+    low = _awg_parse_uint(parts[0], 4294967295)
+    high = _awg_parse_uint(parts[1], 4294967295)
+    if low is None or high is None or low > high:
+        return None
+    return (low, high)
+
+
+def _awg_valid_signature(value: str) -> bool:
+    rest = str(value)
+    tags = 0
+    while True:
+        start = rest.find("<")
+        if start < 0:
+            break
+        rest = rest[start + 1:]
+        end = rest.find(">")
+        if end < 0:
+            return False
+        parts = rest[:end].strip().split()
+        if not parts or parts[0] not in _AWG_SIGNATURE_TAGS:
+            return False
+        tags += 1
+        rest = rest[end + 1:]
+    return tags > 0
+
+
+def validate_awg_params(params: dict) -> list[str]:
+    """Validate AmneziaWG 2.0/3.1 parameters (header protection nonce, H1-H4 overlap, Jmin/Jmax, ranges, I1-I5 tags)."""
+    errors: list[str] = []
+
+    def _get(*names: str) -> str:
+        for n in names:
+            for k in (n, n.lower()):
+                if k in params and str(params[k]).strip() != "":
+                    return str(params[k]).strip()
+        return ""
+
+    hpk = _get("HeaderProtectionKey", "header_protection_key")
+    hpk_active = False
+    if hpk:
+        try:
+            decoded = base64.b64decode(hpk, validate=True)
+            if len(decoded) != 32:
+                errors.append("HeaderProtectionKey must decode to exactly 32 bytes.")
+            elif hpk != "A" * 43 + "=":
+                hpk_active = True
+        except Exception:
+            errors.append("HeaderProtectionKey must be valid standard base64.")
+
+    for s_key in ("S1", "S2", "S3", "S4"):
+        raw = _get(s_key)
+        if raw:
+            val = _awg_parse_uint(raw, 65535)
+            if val is None:
+                errors.append(f"{s_key} must be an integer between 0 and 65535.")
+            elif hpk_active and val < 12:
+                errors.append(f"{s_key} must be at least 12 bytes when HeaderProtectionKey is enabled.")
+        elif hpk_active:
+            errors.append(f"{s_key} must be set (>= 12) when HeaderProtectionKey is enabled.")
+
+    jmin_raw = _get("Jmin")
+    jmax_raw = _get("Jmax")
+    jmin_val = _awg_parse_uint(jmin_raw, 4294967295) if jmin_raw else None
+    jmax_val = _awg_parse_uint(jmax_raw, 4294967295) if jmax_raw else None
+    if jmin_raw and jmin_val is None:
+        errors.append("Jmin must be a non-negative integer.")
+    if jmax_raw and jmax_val is None:
+        errors.append("Jmax must be a non-negative integer.")
+    if jmin_val is not None and jmax_val is not None and jmin_val > jmax_val:
+        errors.append(f"Jmin ({jmin_val}) must not exceed Jmax ({jmax_val}).")
+
+    h_keys = ("H1", "H2", "H3", "H4")
+    if any(_get(k) for k in h_keys):
+        bounds: list[tuple[str, tuple[int, int]]] = []
+        for idx, hk in enumerate(h_keys, start=1):
+            raw = _get(hk) or str(idx)
+            rng = _awg_parse_range(raw, allow_single=True)
+            if rng is None:
+                errors.append(f"{hk} has an invalid range: '{raw}'.")
+            else:
+                bounds.append((hk, rng))
+        for i in range(len(bounds)):
+            for j in range(i + 1, len(bounds)):
+                k1, (lo1, hi1) = bounds[i]
+                k2, (lo2, hi2) = bounds[j]
+                if lo1 <= hi2 and lo2 <= hi1:
+                    errors.append(f"AmneziaWG headers {k1} and {k2} overlap.")
+
+    for rk in _AWG_RANGE_FIELDS:
+        raw = _get(rk)
+        if raw and _awg_parse_range(raw, allow_single=True) is None:
+            errors.append(f"{rk} must match 'min-max' with 0 <= min <= max.")
+
+    for ik in ("I1", "I2", "I3", "I4", "I5"):
+        raw = _get(ik)
+        if raw and not _awg_valid_signature(raw):
+            errors.append(f"{ik} contains an invalid Custom Protocol Signature tag.")
+
+    allowed = _get("AllowedIPs", "allowed_ips")
+    if allowed and "::/0" in allowed:
+        errors.append("AllowedIPs should remain IPv4-only (0.0.0.0/0) without ::/0 to avoid mobile IPv6 blackholes.")
+
+    return errors
 
 PRIMARY_DNS = os.environ.get("AWG_PRIMARY_DNS") or CONF_PARAMS.get("PrimaryDns") or "9.9.9.9"
 SECONDARY_DNS = os.environ.get("AWG_SECONDARY_DNS") or CONF_PARAMS.get("SecondaryDns") or "76.76.2.0"
@@ -23320,7 +23451,7 @@ x_str = {
     "xhttpSettings": {
         "path": f"/{xhttp_path.strip('/')}/", "host": vless_target_dom, "mode": "auto",
         "noSSEHeader": True,
-        "xPaddingBytes": "100-500", "xPaddingObfsMode": False, "xPaddingKey": "",
+        "xPaddingBytes": "100-500", "xPaddingObfsMode": True, "xPaddingKey": "",
         "xmux": {
             "maxConcurrency": "0",
             "maxConnections": "1-3",
@@ -23369,9 +23500,13 @@ if enable_hy2:
         hy2_has_cert = True
 
     h_set = {"clients": [{"id": unified_hy2_pass, "auth": unified_hy2_pass, "password": unified_hy2_pass, "email": unified_email, "subId": unified_sub_id, "enable": True}], "version": 2}
+    _hy2_settings = {"version": 2, "udpIdleTimeout": 60, "masquerade": {"type": "proxy", "url": "http://127.0.0.1:80"}}
+    _hy2_obfs_pw = os.environ.get("HYSTERIA2_OBFS_PASSWORD", "").strip()
+    if _hy2_obfs_pw:
+        _hy2_settings["obfs"] = {"type": "salamander", "password": _hy2_obfs_pw}
     h_str = {
         "network": "hysteria",
-        "hysteriaSettings": {"version": 2, "udpIdleTimeout": 60, "masquerade": {"type": "proxy", "url": "http://127.0.0.1:80"}},
+        "hysteriaSettings": _hy2_settings,
         "security": "tls",
         "tlsSettings": {
             "serverName": hy2_domain, "minVersion": "1.3", "maxVersion": "1.3",

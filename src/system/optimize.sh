@@ -240,6 +240,18 @@ vm.dirty_ratio = 10
 EOF
     fi
 
+    # Hardening: disable MPTCP and blacklist unused SCTP kernel module (Itman75 v4.4.0)
+    cat << 'EOF' > /etc/sysctl.d/99-vps-net-hardening.conf
+net.mptcp.enabled = 0
+EOF
+    mkdir -p /etc/modprobe.d 2>/dev/null || true
+    if [ ! -f /etc/modprobe.d/disable-sctp.conf ]; then
+        cat << 'EOF' > /etc/modprobe.d/disable-sctp.conf
+install sctp /bin/true
+blacklist sctp
+EOF
+    fi
+
     sysctl --system > /dev/null 2>&1 || true
     systemctl daemon-reload 2>/dev/null || true
     systemctl start /dev/zram0 2>/dev/null || systemctl restart systemd-zram-setup@zram0.service 2>/dev/null || true

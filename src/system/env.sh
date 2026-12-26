@@ -575,17 +575,16 @@ save_session_state() {
     else
         ADMIN_USERNAME="${ADMIN_USERNAME:-admin}"
     fi
-    # Strip CR/LF and escape double-quote metacharacters for serialized fields
+    # Strip CR/LF and escape double-quote metacharacters for serialized fields in place
     ADMIN_USERNAME="${ADMIN_USERNAME//$'\r'/}"
     ADMIN_USERNAME="${ADMIN_USERNAME//$'\n'/}"
+    ADMIN_USERNAME="${ADMIN_USERNAME//\\/\\\\}"; ADMIN_USERNAME="${ADMIN_USERNAME//\"/\\\"}"; ADMIN_USERNAME="${ADMIN_USERNAME//\`/}"; ADMIN_USERNAME="${ADMIN_USERNAME//\$/}"
     _save_panel_path="${_save_panel_path//$'\r'/}"
     _save_panel_path="${_save_panel_path//$'\n'/}"
-    local _esc_admin_username _esc_panel_path _esc_sub_path _esc_sub_clash_path _esc_xhttp_path
-    _esc_admin_username="${ADMIN_USERNAME//\\/\\\\}"; _esc_admin_username="${_esc_admin_username//\"/\\\"}"; _esc_admin_username="${_esc_admin_username//\`/}"; _esc_admin_username="${_esc_admin_username//\$/}"
-    _esc_panel_path="${_save_panel_path//\\/\\\\}"; _esc_panel_path="${_esc_panel_path//\"/\\\"}"; _esc_panel_path="${_esc_panel_path//\`/}"; _esc_panel_path="${_esc_panel_path//\$/}"
-    _esc_sub_path="${_save_sub_path//$'\r'/}"; _esc_sub_path="${_esc_sub_path//$'\n'/}"; _esc_sub_path="${_esc_sub_path//\"/\\\"}"
-    _esc_sub_clash_path="${_save_sub_clash_path//$'\r'/}"; _esc_sub_clash_path="${_esc_sub_clash_path//$'\n'/}"; _esc_sub_clash_path="${_esc_sub_clash_path//\"/\\\"}"
-    _esc_xhttp_path="${_save_xhttp_path//$'\r'/}"; _esc_xhttp_path="${_esc_xhttp_path//$'\n'/}"; _esc_xhttp_path="${_esc_xhttp_path//\"/\\\"}"
+    _save_panel_path="${_save_panel_path//\\/\\\\}"; _save_panel_path="${_save_panel_path//\"/\\\"}"; _save_panel_path="${_save_panel_path//\`/}"; _save_panel_path="${_save_panel_path//\$/}"
+    _save_sub_path="${_save_sub_path//$'\r'/}"; _save_sub_path="${_save_sub_path//$'\n'/}"; _save_sub_path="${_save_sub_path//\"/\\\"}"
+    _save_sub_clash_path="${_save_sub_clash_path//$'\r'/}"; _save_sub_clash_path="${_save_sub_clash_path//$'\n'/}"; _save_sub_clash_path="${_save_sub_clash_path//\"/\\\"}"
+    _save_xhttp_path="${_save_xhttp_path//$'\r'/}"; _save_xhttp_path="${_save_xhttp_path//$'\n'/}"; _save_xhttp_path="${_save_xhttp_path//\"/\\\"}"
 
     local save_tmp
     save_tmp=$(mktemp "${save_path}.tmp.XXXXXX") || { umask "$old_umask"; return 1; }
@@ -627,18 +626,18 @@ CREDS_SETUP_MODE="${CREDS_SETUP_MODE:-0}"
 REALITY_FALLBACK_PORT="${REALITY_FALLBACK_PORT:-9443}"
 
 PANEL_PORT="${PANEL_PORT:-10443}"
-PANEL_PATH="${_esc_panel_path}"
-PANEL_PUBLIC_URL="https://${PRIMARY_DOMAIN:-}/${_esc_panel_path}/"
+PANEL_PATH="${_save_panel_path}"
+PANEL_PUBLIC_URL="https://${PRIMARY_DOMAIN:-}/${_save_panel_path}/"
 PANEL_EXTERNAL_PORT="443"
-ADMIN_USERNAME="${_esc_admin_username}"
+ADMIN_USERNAME="${ADMIN_USERNAME:-admin}"
 ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
 SERVER_PREFIX="${SERVER_PREFIX:-Server}"
 SUB_PORT="${SUB_PORT:-55443}"
-SUB_PATH="${_esc_sub_path}"
-SUB_CLASH_PATH="${_esc_sub_clash_path}"
+SUB_PATH="${_save_sub_path}"
+SUB_CLASH_PATH="${_save_sub_clash_path}"
 SUB_TITLE="${SUB_TITLE:-${SERVER_PREFIX:-Server}}"
 XHTTP_STREAM_PORT="${XHTTP_STREAM_PORT:-50443}"
-XHTTP_STREAM_PATH="${_esc_xhttp_path}"
+XHTTP_STREAM_PATH="${_save_xhttp_path}"
 
 ENABLE_HY2="$hy2_save"
 HY2_PORT="${HY2_PORT:-443}"

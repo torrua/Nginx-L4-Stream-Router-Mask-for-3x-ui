@@ -112,7 +112,13 @@ install_amneziawg_packages_task() {
             local kmod_tmp="/tmp/amneziawg-kmod-$$"
             if git clone --depth 1 https://github.com/amnezia-vpn/amneziawg-linux-kernel-module.git "$kmod_tmp" 2>/dev/null; then
                 patch_amnezia_dkms_kernel_compat "$kmod_tmp"
-                make -C "$kmod_tmp/src" KERNELDIR="$kbuild_dir" >/dev/null 2>&1 || true
+                local _awg_make_jobs=""
+                local _awg_ram_mb
+                _awg_ram_mb=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)
+                if [ "${_awg_ram_mb:-0}" -gt 0 ] && [ "$_awg_ram_mb" -lt 1800 ]; then
+                    _awg_make_jobs="-j1"
+                fi
+                make ${_awg_make_jobs} -C "$kmod_tmp/src" KERNELDIR="$kbuild_dir" >/dev/null 2>&1 || true
                 if [ -f "$kmod_tmp/src/amneziawg.ko" ]; then
                     local mod_dest="/lib/modules/$(uname -r)/extra"
                     mkdir -p "$mod_dest" 2>/dev/null || true

@@ -92,6 +92,7 @@ install_step_panel() {
             export DNSTT_PORT
             export DNSTT_DOMAIN
             export DNSTT_PUBKEY
+            export HYSTERIA2_OBFS_PASSWORD
             if [ -n "${CONFIG_EXEC:-}" ] && [ -f "$CONFIG_EXEC" ]; then
                 bash "$CONFIG_EXEC" --config "$SAVED_CONFIG_FILE" -y
             elif command -v configure_3xui_panel >/dev/null 2>&1; then

@@ -651,8 +651,10 @@ server {
         internal;
         proxy_pass http://127.0.0.1:$PANEL_PORT${PANEL_PATH}panel/;
         proxy_http_version 1.1;
+        proxy_redirect off;
         proxy_set_header Host \$http_host;
         proxy_set_header X-Requested-With XMLHttpRequest;
+        proxy_set_header Accept "application/json";
         proxy_pass_request_body off;
         proxy_set_header Content-Length "";
         proxy_intercept_errors on;
@@ -947,8 +949,10 @@ server {
         internal;
         proxy_pass http://127.0.0.1:$PANEL_PORT${PANEL_PATH}panel/;
         proxy_http_version 1.1;
+        proxy_redirect off;
         proxy_set_header Host \$http_host;
         proxy_set_header X-Requested-With XMLHttpRequest;
+        proxy_set_header Accept "application/json";
         proxy_pass_request_body off;
         proxy_set_header Content-Length "";
         proxy_intercept_errors on;

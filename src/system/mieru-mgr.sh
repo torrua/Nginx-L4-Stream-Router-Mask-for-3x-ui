@@ -224,9 +224,10 @@ if not found:
     users.append({"name": username, "password": password})
 
 # Atomically write to both possible locations without following symlinks
-import grp, tempfile
+import tempfile
 mita_gid = None
 try:
+    import grp
     mita_gid = grp.getgrnam("mita").gr_gid
 except Exception:
     pass
@@ -239,8 +240,9 @@ def _atomic_write_json(path, payload):
         raise RuntimeError(f"Refusing to write inside symlink directory: {parent}")
     fd, tmp_path = tempfile.mkstemp(prefix=".mita-cfg.", dir=parent)
     try:
-        os.fchmod(fd, 0o640)
-        if mita_gid is not None and os.geteuid() == 0:
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o640)
+        if mita_gid is not None and hasattr(os, "geteuid") and os.geteuid() == 0:
             try:
                 os.fchown(fd, 0, mita_gid)
             except Exception:
@@ -460,9 +462,10 @@ if len(users) <= 1:
 
 data["users"] = [u for u in users if u.get("name") != username]
 
-import grp, tempfile
+import tempfile
 mita_gid = None
 try:
+    import grp
     mita_gid = grp.getgrnam("mita").gr_gid
 except Exception:
     pass
@@ -475,8 +478,9 @@ def _atomic_write_json(path, payload):
         raise RuntimeError(f"Refusing to write inside symlink directory: {parent}")
     fd, tmp_path = tempfile.mkstemp(prefix=".mita-cfg.", dir=parent)
     try:
-        os.fchmod(fd, 0o640)
-        if mita_gid is not None and os.geteuid() == 0:
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o640)
+        if mita_gid is not None and hasattr(os, "geteuid") and os.geteuid() == 0:
             try:
                 os.fchown(fd, 0, mita_gid)
             except Exception:

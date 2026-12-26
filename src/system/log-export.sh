@@ -19,15 +19,18 @@ sanitize_debug_log() {
     local tmp_dst
     tmp_dst=$(mktemp "${TMPDIR:-/tmp}/sanitized.XXXXXX") || return 1
 
-    # Маскирование чувствительных данных: паролей, токенов, UUID, JWT, приватных ключей и JSON-полей
+    # Маскирование чувствительных данных: паролей, токенов, UUID, JWT, приватных ключей, путей и URI
     if sed -E \
         -e 's/\x1b\[[0-9;]*m//g' \
         -e '/-----BEGIN ([A-Z ]+)?PRIVATE KEY-----/,/-----END ([A-Z ]+)?PRIVATE KEY-----/c\***PRIVATE_KEY_BLOCK_MASKED***' \
-        -e 's/(PASSWORD|PASS|SECRET|TOKEN|KEY|UUID|PRIVATE_KEY)[[:space:]]*=[[:space:]]*[^ ]+/\1=***MASKED***/gI' \
-        -e 's/(ADMIN_PASSWORD|AGH_PASS|NODE_TOKEN)[[:space:]]*=.*/\1=***MASKED***/gI' \
-        -e 's/"(password|secret|token|privateKey|private_key)"[[:space:]]*:[[:space:]]*"[^"]+"/"\1":"***MASKED***"/gI' \
+        -e 's/(PASSWORD|PASS|SECRET|TOKEN|KEY|UUID|PRIVATE_KEY|CF_TOKEN|CF_KEY|CF_ACCOUNT_ID|DIAG_TOKEN|WARP_LICENSE_KEY)[[:space:]]*=[[:space:]]*[^ ]+/\1=***MASKED***/gI' \
+        -e 's/(ADMIN_PASSWORD|AGH_PASS|NODE_TOKEN|MASQUE_PASSWORD|SHADOWTLS_PASSWORD|NAIVE_PASS|MIERU_PASS|MTPROTO_SECRET|PANEL_PATH|SUB_PATH|SUB_CLASH_PATH|DIAG_PATH|XHTTP_STREAM_PATH|WSTUNNEL_PREFIX)[[:space:]]*=.*/\1=***MASKED***/gI' \
+        -e 's/"(password|secret|token|privateKey|private_key|apiKey|api_key|webBasePath)"[[:space:]]*:[[:space:]]*"[^"]+"/"\1":"***MASKED***"/gI' \
+        -e 's/(Authorization|Cookie|Set-Cookie|X-API-Key)[[:space:]]*:[[:space:]]*.*/\1: ***MASKED***/gI' \
         -e 's/(Пароль[^:]*|Password[^:]*)[[:space:]]*:[[:space:]]*[^ ]+/\1: ***MASKED***/gI' \
         -e 's/(PrivateKey|PresharedKey)[[:space:]]*=[[:space:]]*[A-Za-z0-9+/=]{40,}/\1 = ***MASKED***/gI' \
+        -e 's/(diag_key=)[^;[:space:]"&]+/\1***MASKED***/gI' \
+        -e 's#(vless|vmess|trojan|ss|hysteria2|hy2|tuic|masque|vpn)://[^[:space:]"'"'"']+#\1://***MASKED_URI***#gI' \
         -e 's/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/***UUID***/gI' \
         -e 's/(ey[a-zA-Z0-9_-]{20,}\.[a-zA-Z0-9_-]{20,}\.[a-zA-Z0-9_-]{10,})/***JWT***/g' \
         "$src_file" > "$tmp_dst" 2>/dev/null; then

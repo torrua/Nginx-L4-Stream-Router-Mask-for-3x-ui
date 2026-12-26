@@ -245,7 +245,34 @@ setup_masque_service() {
       "type": "direct",
       "tag": "direct"
     }
-  ]
+  ],
+  "route": {
+    "rules": [
+      {
+        "ip_is_private": true,
+        "action": "reject"
+      },
+      {
+        "ip_cidr": [
+          "127.0.0.0/8",
+          "10.0.0.0/8",
+          "172.16.0.0/12",
+          "192.168.0.0/16",
+          "169.254.0.0/16",
+          "100.64.0.0/10",
+          "fc00::/7",
+          "fe80::/10",
+          "::1/128"
+        ],
+        "action": "reject"
+      },
+      {
+        "port": [25],
+        "action": "reject"
+      }
+    ],
+    "final": "direct"
+  }
 }
 EOF
 

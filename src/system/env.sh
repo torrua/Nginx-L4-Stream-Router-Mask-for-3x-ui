@@ -268,17 +268,8 @@ reconstruct_arrays_from_vars() {
     else
         ADMIN_USERNAME="${ADMIN_USERNAME:-admin}"
     fi
-    # Strip CR/LF and escape double-quote metacharacters for serialized fields
     ADMIN_USERNAME="${ADMIN_USERNAME//$'\r'/}"
     ADMIN_USERNAME="${ADMIN_USERNAME//$'\n'/}"
-    _save_panel_path="${_save_panel_path//$'\r'/}"
-    _save_panel_path="${_save_panel_path//$'\n'/}"
-    local _esc_admin_username _esc_panel_path _esc_sub_path _esc_sub_clash_path _esc_xhttp_path
-    _esc_admin_username="${ADMIN_USERNAME//\\/\\\\}"; _esc_admin_username="${_esc_admin_username//\"/\\\"}"; _esc_admin_username="${_esc_admin_username//\`/}"; _esc_admin_username="${_esc_admin_username//\$/}"
-    _esc_panel_path="${_save_panel_path//\\/\\\\}"; _esc_panel_path="${_esc_panel_path//\"/\\\"}"; _esc_panel_path="${_esc_panel_path//\`/}"; _esc_panel_path="${_esc_panel_path//\$/}"
-    _esc_sub_path="${_save_sub_path//$'\r'/}"; _esc_sub_path="${_esc_sub_path//$'\n'/}"; _esc_sub_path="${_esc_sub_path//\"/\\\"}"
-    _esc_sub_clash_path="${_save_sub_clash_path//$'\r'/}"; _esc_sub_clash_path="${_esc_sub_clash_path//$'\n'/}"; _esc_sub_clash_path="${_esc_sub_clash_path//\"/\\\"}"
-    _esc_xhttp_path="${_save_xhttp_path//$'\r'/}"; _esc_xhttp_path="${_esc_xhttp_path//$'\n'/}"; _esc_xhttp_path="${_esc_xhttp_path//\"/\\\"}"
     ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
     DECOY_MODE="${DECOY_MODE:-1}"
     SSL_ENGINE_CHOICE="${SSL_ENGINE_CHOICE:-1}"

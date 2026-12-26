@@ -1903,9 +1903,10 @@ if not found:
     users.append({"name": username, "password": password})
 
 # Atomically write to both possible locations without following symlinks
-import grp, tempfile
+import tempfile
 mita_gid = None
 try:
+    import grp
     mita_gid = grp.getgrnam("mita").gr_gid
 except Exception:
     pass
@@ -1918,8 +1919,9 @@ def _atomic_write_json(path, payload):
         raise RuntimeError(f"Refusing to write inside symlink directory: {parent}")
     fd, tmp_path = tempfile.mkstemp(prefix=".mita-cfg.", dir=parent)
     try:
-        os.fchmod(fd, 0o640)
-        if mita_gid is not None and os.geteuid() == 0:
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o640)
+        if mita_gid is not None and hasattr(os, "geteuid") and os.geteuid() == 0:
             try:
                 os.fchown(fd, 0, mita_gid)
             except Exception:
@@ -2139,9 +2141,10 @@ if len(users) <= 1:
 
 data["users"] = [u for u in users if u.get("name") != username]
 
-import grp, tempfile
+import tempfile
 mita_gid = None
 try:
+    import grp
     mita_gid = grp.getgrnam("mita").gr_gid
 except Exception:
     pass
@@ -2154,8 +2157,9 @@ def _atomic_write_json(path, payload):
         raise RuntimeError(f"Refusing to write inside symlink directory: {parent}")
     fd, tmp_path = tempfile.mkstemp(prefix=".mita-cfg.", dir=parent)
     try:
-        os.fchmod(fd, 0o640)
-        if mita_gid is not None and os.geteuid() == 0:
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o640)
+        if mita_gid is not None and hasattr(os, "geteuid") and os.geteuid() == 0:
             try:
                 os.fchown(fd, 0, mita_gid)
             except Exception:
@@ -4102,10 +4106,25 @@ DEFAULT_XRAY_TEMPLATE = {
         "system": {"statsInboundDownlink": True, "statsInboundUplink": True, "statsOutboundDownlink": False, "statsOutboundUplink": False}
     },
     "routing": {
-        "domainStrategy": "AsIs",
+        "domainStrategy": "IPIfNonMatch",
         "rules": [
             {"inboundTag": ["api"], "outboundTag": "api", "type": "field"},
-            {"ip": ["geoip:private"], "outboundTag": "blocked", "type": "field"}
+            {
+                "ip": [
+                    "geoip:private",
+                    "10.0.0.0/8",
+                    "172.16.0.0/12",
+                    "192.168.0.0/16",
+                    "127.0.0.0/8",
+                    "169.254.0.0/16",
+                    "100.64.0.0/10",
+                    "fc00::/7",
+                    "fe80::/10",
+                    "::1/128"
+                ],
+                "outboundTag": "blocked",
+                "type": "field"
+            }
         ]
     },
     "stats": {}
@@ -4229,10 +4248,12 @@ if not isinstance(rules, list):
 
 # А. Блокировка спама (строго порт 25, не затрагивая клиентские 465/587)
 if block_smtp:
-    has_smtp_block = any(
-        isinstance(r, dict) and r.get("outboundTag") == "blocked" and "25" in str(r.get("port", "")).split(",")
-        for r in rules
-    )
+    def _blocks_port_25(r):
+        if not isinstance(r, dict) or r.get("outboundTag") != "blocked":
+            return False
+        tokens = [t.strip() for t in str(r.get("port", "")).split(",") if t.strip()]
+        return "25" in tokens
+    has_smtp_block = any(_blocks_port_25(r) for r in rules)
     if not has_smtp_block:
         rules.insert(0, {
             "type": "field",
@@ -4245,11 +4266,28 @@ if block_smtp:
 
 # Б. Блокировка доступа к приватным IP и хосту (SSRF защита)
 if block_lan:
-    lan_ips = ["geoip:private", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "fc00::/7", "fe80::/10"]
-    has_lan_block = any(
-        isinstance(r, dict) and r.get("outboundTag") == "blocked" and any(ip_elem in str(r.get("ip", [])) for ip_elem in ["geoip:private", "127.0.0.0/8", "10.0.0.0/8"])
-        for r in rules
-    )
+    if routing.get("domainStrategy", "AsIs") in ("", "AsIs"):
+        routing["domainStrategy"] = "IPIfNonMatch"
+    lan_ips = [
+        "geoip:private",
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "127.0.0.0/8",
+        "169.254.0.0/16",
+        "100.64.0.0/10",
+        "fc00::/7",
+        "fe80::/10",
+        "::1/128",
+    ]
+    def _blocks_lan_ssrf(r):
+        if not isinstance(r, dict) or r.get("outboundTag") != "blocked":
+            return False
+        ips = r.get("ip")
+        if not isinstance(ips, list):
+            return False
+        return "geoip:private" in ips and ("127.0.0.0/8" in ips or "10.0.0.0/8" in ips)
+    has_lan_block = any(_blocks_lan_ssrf(r) for r in rules)
     if not has_lan_block:
         rules.insert(0, {
             "type": "field",

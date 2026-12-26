@@ -2597,17 +2597,8 @@ reconstruct_arrays_from_vars() {
     else
         ADMIN_USERNAME="${ADMIN_USERNAME:-admin}"
     fi
-    # Strip CR/LF and escape double-quote metacharacters for serialized fields
     ADMIN_USERNAME="${ADMIN_USERNAME//$'\r'/}"
     ADMIN_USERNAME="${ADMIN_USERNAME//$'\n'/}"
-    _save_panel_path="${_save_panel_path//$'\r'/}"
-    _save_panel_path="${_save_panel_path//$'\n'/}"
-    local _esc_admin_username _esc_panel_path _esc_sub_path _esc_sub_clash_path _esc_xhttp_path
-    _esc_admin_username="${ADMIN_USERNAME//\\/\\\\}"; _esc_admin_username="${_esc_admin_username//\"/\\\"}"; _esc_admin_username="${_esc_admin_username//\`/}"; _esc_admin_username="${_esc_admin_username//\$/}"
-    _esc_panel_path="${_save_panel_path//\\/\\\\}"; _esc_panel_path="${_esc_panel_path//\"/\\\"}"; _esc_panel_path="${_esc_panel_path//\`/}"; _esc_panel_path="${_esc_panel_path//\$/}"
-    _esc_sub_path="${_save_sub_path//$'\r'/}"; _esc_sub_path="${_esc_sub_path//$'\n'/}"; _esc_sub_path="${_esc_sub_path//\"/\\\"}"
-    _esc_sub_clash_path="${_save_sub_clash_path//$'\r'/}"; _esc_sub_clash_path="${_esc_sub_clash_path//$'\n'/}"; _esc_sub_clash_path="${_esc_sub_clash_path//\"/\\\"}"
-    _esc_xhttp_path="${_save_xhttp_path//$'\r'/}"; _esc_xhttp_path="${_esc_xhttp_path//$'\n'/}"; _esc_xhttp_path="${_esc_xhttp_path//\"/\\\"}"
     ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
     DECOY_MODE="${DECOY_MODE:-1}"
     SSL_ENGINE_CHOICE="${SSL_ENGINE_CHOICE:-1}"
@@ -4634,15 +4625,18 @@ sanitize_debug_log() {
     local tmp_dst
     tmp_dst=$(mktemp "${TMPDIR:-/tmp}/sanitized.XXXXXX") || return 1
 
-    # Маскирование чувствительных данных: паролей, токенов, UUID, JWT, приватных ключей и JSON-полей
+    # Маскирование чувствительных данных: паролей, токенов, UUID, JWT, приватных ключей, путей и URI
     if sed -E \
         -e 's/\x1b\[[0-9;]*m//g' \
         -e '/-----BEGIN ([A-Z ]+)?PRIVATE KEY-----/,/-----END ([A-Z ]+)?PRIVATE KEY-----/c\***PRIVATE_KEY_BLOCK_MASKED***' \
-        -e 's/(PASSWORD|PASS|SECRET|TOKEN|KEY|UUID|PRIVATE_KEY)[[:space:]]*=[[:space:]]*[^ ]+/\1=***MASKED***/gI' \
-        -e 's/(ADMIN_PASSWORD|AGH_PASS|NODE_TOKEN)[[:space:]]*=.*/\1=***MASKED***/gI' \
-        -e 's/"(password|secret|token|privateKey|private_key)"[[:space:]]*:[[:space:]]*"[^"]+"/"\1":"***MASKED***"/gI' \
+        -e 's/(PASSWORD|PASS|SECRET|TOKEN|KEY|UUID|PRIVATE_KEY|CF_TOKEN|CF_KEY|CF_ACCOUNT_ID|DIAG_TOKEN|WARP_LICENSE_KEY)[[:space:]]*=[[:space:]]*[^ ]+/\1=***MASKED***/gI' \
+        -e 's/(ADMIN_PASSWORD|AGH_PASS|NODE_TOKEN|MASQUE_PASSWORD|SHADOWTLS_PASSWORD|NAIVE_PASS|MIERU_PASS|MTPROTO_SECRET|PANEL_PATH|SUB_PATH|SUB_CLASH_PATH|DIAG_PATH|XHTTP_STREAM_PATH|WSTUNNEL_PREFIX)[[:space:]]*=.*/\1=***MASKED***/gI' \
+        -e 's/"(password|secret|token|privateKey|private_key|apiKey|api_key|webBasePath)"[[:space:]]*:[[:space:]]*"[^"]+"/"\1":"***MASKED***"/gI' \
+        -e 's/(Authorization|Cookie|Set-Cookie|X-API-Key)[[:space:]]*:[[:space:]]*.*/\1: ***MASKED***/gI' \
         -e 's/(Пароль[^:]*|Password[^:]*)[[:space:]]*:[[:space:]]*[^ ]+/\1: ***MASKED***/gI' \
         -e 's/(PrivateKey|PresharedKey)[[:space:]]*=[[:space:]]*[A-Za-z0-9+/=]{40,}/\1 = ***MASKED***/gI' \
+        -e 's/(diag_key=)[^;[:space:]"&]+/\1***MASKED***/gI' \
+        -e 's#(vless|vmess|trojan|ss|hysteria2|hy2|tuic|masque|vpn)://[^[:space:]"'"'"']+#\1://***MASKED_URI***#gI' \
         -e 's/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/***UUID***/gI' \
         -e 's/(ey[a-zA-Z0-9_-]{20,}\.[a-zA-Z0-9_-]{20,}\.[a-zA-Z0-9_-]{10,})/***JWT***/g' \
         "$src_file" > "$tmp_dst" 2>/dev/null; then
@@ -13937,7 +13931,34 @@ setup_masque_service() {
       "type": "direct",
       "tag": "direct"
     }
-  ]
+  ],
+  "route": {
+    "rules": [
+      {
+        "ip_is_private": true,
+        "action": "reject"
+      },
+      {
+        "ip_cidr": [
+          "127.0.0.0/8",
+          "10.0.0.0/8",
+          "172.16.0.0/12",
+          "192.168.0.0/16",
+          "169.254.0.0/16",
+          "100.64.0.0/10",
+          "fc00::/7",
+          "fe80::/10",
+          "::1/128"
+        ],
+        "action": "reject"
+      },
+      {
+        "port": [25],
+        "action": "reject"
+      }
+    ],
+    "final": "direct"
+  }
 }
 EOF
 
@@ -15136,9 +15157,10 @@ if not found:
     users.append({"name": username, "password": password})
 
 # Atomically write to both possible locations without following symlinks
-import grp, tempfile
+import tempfile
 mita_gid = None
 try:
+    import grp
     mita_gid = grp.getgrnam("mita").gr_gid
 except Exception:
     pass
@@ -15151,8 +15173,9 @@ def _atomic_write_json(path, payload):
         raise RuntimeError(f"Refusing to write inside symlink directory: {parent}")
     fd, tmp_path = tempfile.mkstemp(prefix=".mita-cfg.", dir=parent)
     try:
-        os.fchmod(fd, 0o640)
-        if mita_gid is not None and os.geteuid() == 0:
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o640)
+        if mita_gid is not None and hasattr(os, "geteuid") and os.geteuid() == 0:
             try:
                 os.fchown(fd, 0, mita_gid)
             except Exception:
@@ -15372,9 +15395,10 @@ if len(users) <= 1:
 
 data["users"] = [u for u in users if u.get("name") != username]
 
-import grp, tempfile
+import tempfile
 mita_gid = None
 try:
+    import grp
     mita_gid = grp.getgrnam("mita").gr_gid
 except Exception:
     pass
@@ -15387,8 +15411,9 @@ def _atomic_write_json(path, payload):
         raise RuntimeError(f"Refusing to write inside symlink directory: {parent}")
     fd, tmp_path = tempfile.mkstemp(prefix=".mita-cfg.", dir=parent)
     try:
-        os.fchmod(fd, 0o640)
-        if mita_gid is not None and os.geteuid() == 0:
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o640)
+        if mita_gid is not None and hasattr(os, "geteuid") and os.geteuid() == 0:
             try:
                 os.fchown(fd, 0, mita_gid)
             except Exception:
@@ -17450,8 +17475,10 @@ server {
         internal;
         proxy_pass http://127.0.0.1:$PANEL_PORT${PANEL_PATH}panel/;
         proxy_http_version 1.1;
+        proxy_redirect off;
         proxy_set_header Host \$http_host;
         proxy_set_header X-Requested-With XMLHttpRequest;
+        proxy_set_header Accept "application/json";
         proxy_pass_request_body off;
         proxy_set_header Content-Length "";
         proxy_intercept_errors on;
@@ -17746,8 +17773,10 @@ server {
         internal;
         proxy_pass http://127.0.0.1:$PANEL_PORT${PANEL_PATH}panel/;
         proxy_http_version 1.1;
+        proxy_redirect off;
         proxy_set_header Host \$http_host;
         proxy_set_header X-Requested-With XMLHttpRequest;
+        proxy_set_header Accept "application/json";
         proxy_pass_request_body off;
         proxy_set_header Content-Length "";
         proxy_intercept_errors on;
@@ -21687,10 +21716,25 @@ DEFAULT_XRAY_TEMPLATE = {
         "system": {"statsInboundDownlink": True, "statsInboundUplink": True, "statsOutboundDownlink": False, "statsOutboundUplink": False}
     },
     "routing": {
-        "domainStrategy": "AsIs",
+        "domainStrategy": "IPIfNonMatch",
         "rules": [
             {"inboundTag": ["api"], "outboundTag": "api", "type": "field"},
-            {"ip": ["geoip:private"], "outboundTag": "blocked", "type": "field"}
+            {
+                "ip": [
+                    "geoip:private",
+                    "10.0.0.0/8",
+                    "172.16.0.0/12",
+                    "192.168.0.0/16",
+                    "127.0.0.0/8",
+                    "169.254.0.0/16",
+                    "100.64.0.0/10",
+                    "fc00::/7",
+                    "fe80::/10",
+                    "::1/128"
+                ],
+                "outboundTag": "blocked",
+                "type": "field"
+            }
         ]
     },
     "stats": {}
@@ -21814,10 +21858,12 @@ if not isinstance(rules, list):
 
 # А. Блокировка спама (строго порт 25, не затрагивая клиентские 465/587)
 if block_smtp:
-    has_smtp_block = any(
-        isinstance(r, dict) and r.get("outboundTag") == "blocked" and "25" in str(r.get("port", "")).split(",")
-        for r in rules
-    )
+    def _blocks_port_25(r):
+        if not isinstance(r, dict) or r.get("outboundTag") != "blocked":
+            return False
+        tokens = [t.strip() for t in str(r.get("port", "")).split(",") if t.strip()]
+        return "25" in tokens
+    has_smtp_block = any(_blocks_port_25(r) for r in rules)
     if not has_smtp_block:
         rules.insert(0, {
             "type": "field",
@@ -21830,11 +21876,28 @@ if block_smtp:
 
 # Б. Блокировка доступа к приватным IP и хосту (SSRF защита)
 if block_lan:
-    lan_ips = ["geoip:private", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "fc00::/7", "fe80::/10"]
-    has_lan_block = any(
-        isinstance(r, dict) and r.get("outboundTag") == "blocked" and any(ip_elem in str(r.get("ip", [])) for ip_elem in ["geoip:private", "127.0.0.0/8", "10.0.0.0/8"])
-        for r in rules
-    )
+    if routing.get("domainStrategy", "AsIs") in ("", "AsIs"):
+        routing["domainStrategy"] = "IPIfNonMatch"
+    lan_ips = [
+        "geoip:private",
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "127.0.0.0/8",
+        "169.254.0.0/16",
+        "100.64.0.0/10",
+        "fc00::/7",
+        "fe80::/10",
+        "::1/128",
+    ]
+    def _blocks_lan_ssrf(r):
+        if not isinstance(r, dict) or r.get("outboundTag") != "blocked":
+            return False
+        ips = r.get("ip")
+        if not isinstance(ips, list):
+            return False
+        return "geoip:private" in ips and ("127.0.0.0/8" in ips or "10.0.0.0/8" in ips)
+    has_lan_block = any(_blocks_lan_ssrf(r) for r in rules)
     if not has_lan_block:
         rules.insert(0, {
             "type": "field",

@@ -214,7 +214,7 @@ run_uninstall() {
 
     # Восстановление статуса motd-news.timer, если он был включен в исходном состоянии
     if [ "$has_snapshot" -eq 1 ] && archive_has_entry "$archive" "services_enabled.list"; then
-        tmp_extract="$(mktemp -d 2>/dev/null || echo "/tmp/svc_extract_$$")"
+        tmp_extract="$(mktemp -d)" || return 1
         if archive_extract_member "$archive" "services_enabled.list" "$tmp_extract"; then
             local svc_list=""
             [ -f "$tmp_extract/services_enabled.list" ] && svc_list="$tmp_extract/services_enabled.list"
@@ -258,7 +258,7 @@ run_uninstall() {
     # 1. Проверка исходного статуса активности UFW из снимка
     if [ "$has_snapshot" -eq 1 ] && archive_has_entry "$archive" "firewall/ufw_status.txt"; then
         local tmp_extract
-        tmp_extract="$(mktemp -d 2>/dev/null || echo "/tmp/ufw_stat_$$")"
+        tmp_extract="$(mktemp -d)" || return 1
         if archive_extract_member "$archive" "firewall/ufw_status.txt" "$tmp_extract"; then
             local stat_file=""
             [ -f "$tmp_extract/firewall/ufw_status.txt" ] && stat_file="$tmp_extract/firewall/ufw_status.txt"
@@ -335,7 +335,7 @@ run_uninstall() {
     # восстанавливаем исходную конфигурацию UFW
     if [ "$has_snapshot" -eq 1 ] && [ "$has_user_ufw_rules" -eq 0 ] && archive_has_entry "$archive" "firewall/ufw_config.tar.gz"; then
         local tmp_extract
-        tmp_extract="$(mktemp -d 2>/dev/null || echo "/tmp/ufw_extract_$$")"
+        tmp_extract="$(mktemp -d)" || return 1
         if archive_extract_member "$archive" "firewall/ufw_config.tar.gz" "$tmp_extract"; then
             local ufw_tar=""
             if [ -f "$tmp_extract/firewall/ufw_config.tar.gz" ]; then
@@ -359,7 +359,7 @@ run_uninstall() {
         fi
         # Восстановление сохраненных правил iptables из снимка
         local tmp_extract
-        tmp_extract="$(mktemp -d 2>/dev/null || echo "/tmp/ipt_extract_$$")"
+        tmp_extract="$(mktemp -d)" || return 1
         if archive_extract_member "$archive" "firewall/iptables.rules" "$tmp_extract"; then
             local ipt_file=""
             [ -f "$tmp_extract/firewall/iptables.rules" ] && ipt_file="$tmp_extract/firewall/iptables.rules"
@@ -406,7 +406,7 @@ run_uninstall() {
     log "Шаг 4/8: Восстановление конфигурации SSH (Anti-Lockout)..."
     local ssh_restored=0
     local tmp_extract
-    tmp_extract="$(mktemp -d 2>/dev/null || echo "/tmp/ssh_extract_$$")"
+    tmp_extract="$(mktemp -d)" || return 1
 
     if [ "$has_snapshot" -eq 1 ] && archive_has_entry "$archive" "ssh_config.tar.gz"; then
         archive_extract_member "$archive" "ssh_config.tar.gz" "$tmp_extract" || true
@@ -481,7 +481,7 @@ run_uninstall() {
               "${target_root}/etc/nginx/stream.d/00-stream.conf" \
               "${target_root}/etc/nginx/modules-enabled/50-mod-stream.conf" 2>/dev/null || true
         
-        tmp_extract="$(mktemp -d 2>/dev/null || echo "/tmp/nginx_extract_$$")"
+        tmp_extract="$(mktemp -d)" || return 1
         if [ "$has_snapshot" -eq 1 ] && archive_has_entry "$archive" "nginx_config.tar.gz"; then
             archive_extract_member "$archive" "nginx_config.tar.gz" "$tmp_extract" || true
             if [ -f "$tmp_extract/nginx_config.tar.gz" ]; then
@@ -528,7 +528,7 @@ run_uninstall() {
     rm -f "${target_root}/etc/fail2ban/jail.d/90-ssh-shield.local" 2>/dev/null || true
     rmdir "${target_root}/etc/fail2ban/jail.d" 2>/dev/null || true
     if [ "$fail2ban_preexisted" -eq 1 ]; then
-        tmp_extract="$(mktemp -d 2>/dev/null || echo "/tmp/f2b_extract_$$")"
+        tmp_extract="$(mktemp -d)" || return 1
         if [ "$has_snapshot" -eq 1 ] && archive_has_entry "$archive" "fail2ban_config.tar.gz"; then
             archive_extract_member "$archive" "fail2ban_config.tar.gz" "$tmp_extract" || true
             if [ -f "$tmp_extract/fail2ban_config.tar.gz" ]; then
@@ -664,7 +664,7 @@ run_uninstall() {
         if [ -f "$snap_dir/packages_installed.list" ]; then
             snap_pkgs="$snap_dir/packages_installed.list"
         elif archive_has_entry "$archive" "packages_installed.list"; then
-            tmp_extract="$(mktemp -d 2>/dev/null || echo "/tmp/pkgs_ext_$$")"
+            tmp_extract="$(mktemp -d)" || return 1
             if archive_extract_member "$archive" "packages_installed.list" "$tmp_extract"; then
                 [ -f "$tmp_extract/packages_installed.list" ] && snap_pkgs="$tmp_extract/packages_installed.list"
                 [ -f "$tmp_extract/./packages_installed.list" ] && snap_pkgs="$tmp_extract/./packages_installed.list"
@@ -675,7 +675,7 @@ run_uninstall() {
             if command -v apk >/dev/null 2>&1; then
                 log "Вычисление и удаление добавленных пакетов (--purge) через apk..."
                 local cur_pkgs
-                cur_pkgs="$(mktemp 2>/dev/null || echo "/tmp/cur_pkgs_$$")"
+                cur_pkgs="$(mktemp)" || return 1
                 apk info -q > "$cur_pkgs" 2>/dev/null || true
                 local diff_pkgs
                 local stack_pkg_regex="^(nginx.*|certbot|py3-certbot.*|fail2ban|amneziawg.*|wireguard-tools|libnetfilter_queue.*|apache2-utils|py3-bcrypt|mtr|socat)$"
@@ -688,7 +688,7 @@ run_uninstall() {
             elif command -v apt-get >/dev/null 2>&1; then
                 log "Вычисление и удаление добавленных пакетов (--purge)..."
                 local cur_pkgs
-                cur_pkgs="$(mktemp 2>/dev/null || echo "/tmp/cur_pkgs_$$")"
+                cur_pkgs="$(mktemp)" || return 1
                 dpkg-query -f '${binary:Package}\n' -W > "$cur_pkgs" 2>/dev/null || true
                 local diff_pkgs
                 # Удаляем ТОЛЬКО пакеты стека, добавленные установщиком (полная защита стороннего ПО: Docker, Dokploy, баз данных и утилит пользователя)

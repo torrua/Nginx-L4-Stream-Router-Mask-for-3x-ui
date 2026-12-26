@@ -27,7 +27,7 @@ ensure_nginx_stream_module() {
 
     # 1. Проверяем, поддерживает ли бинарник Nginx директиву stream изначально (статическая сборка)
     local test_conf
-    test_conf=$(mktemp 2>/dev/null || echo "/tmp/nginx_test_stream_$$.conf")
+    test_conf=$(mktemp) || return 1
     cat << 'EOF' > "$test_conf"
 events { worker_connections 64; }
 stream {}
@@ -103,7 +103,7 @@ EOF
     fi
 
     # 6. Проверяем работоспособность директивы stream с подключенным модулем
-    test_conf=$(mktemp 2>/dev/null || echo "/tmp/nginx_test_stream_$$.conf")
+    test_conf=$(mktemp) || return 1
     cat << 'EOF' > "$test_conf"
 include /etc/nginx/modules-enabled/*.conf;
 events { worker_connections 64; }
@@ -180,7 +180,7 @@ setup_nginx_mainline() {
     if command -v nginx >/dev/null 2>&1; then
         if nginx -v >/dev/null 2>&1; then
             local test_conf
-            test_conf=$(mktemp 2>/dev/null || echo "/tmp/nginx_probe_$$.conf")
+            test_conf=$(mktemp) || return 1
             cat << 'EOF' > "$test_conf"
 events { worker_connections 32; }
 http {

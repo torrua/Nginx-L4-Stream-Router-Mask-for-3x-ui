@@ -827,7 +827,7 @@ EOF_REALITY_SCANNER
         prompt_select "  Выберите uTLS TLS Fingerprint для REALITY" REALITY_FINGERPRINT "${REALITY_FINGERPRINT:-firefox}" fp_keys fp_labels || return $?
 
         local scan_tmp
-            scan_tmp=$(mktemp 2>/dev/null || echo "/tmp/reality_scan_$$.json")
+            scan_tmp=$(mktemp) || { warn "Не удалось создать временный файл для сканирования."; continue; }
             local scan_success=0
 
             scan_defaults_task() {

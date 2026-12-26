@@ -23,7 +23,7 @@ create_initial_state_snapshot() {
 
     log "Создание снимка исходного состояния сервера перед установкой..."
     local tmp_dir
-    tmp_dir="$(mktemp -d 2>/dev/null || echo "/tmp/server_snapshot_$$")"
+    tmp_dir="$(mktemp -d)" || return 1
     mkdir -p "$tmp_dir" 2>/dev/null || true
 
     # 2. Фиксация установленных пакетов

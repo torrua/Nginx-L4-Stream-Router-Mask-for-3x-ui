@@ -2316,7 +2316,9 @@ run_yabs_benchmark() {
     local log_dir
     log_dir=$(dirname "$log_file")
     if [ ! -d "$log_dir" ]; then
-        mkdir -p "$log_dir" 2>/dev/null || log_file="/tmp/yabs.log"
+        if ! mkdir -p "$log_dir" 2>/dev/null; then
+            log_file="$(umask 077; mktemp "${TMPDIR:-/tmp}/yabs.XXXXXX.log")" || return 1
+        fi
     fi
 
     log "Запуск тестирования производительности сервера (YABS)..."

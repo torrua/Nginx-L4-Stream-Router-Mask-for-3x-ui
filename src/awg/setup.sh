@@ -92,12 +92,13 @@ install_amneziawg_packages_task() {
 
         # Сборка amneziawg-tools если утилита awg отсутствует
         if ! command -v awg >/dev/null 2>&1; then
-            local tools_tmp="/tmp/amneziawg-tools-$$"
+            local tools_tmp
+            tools_tmp="$(mktemp -d "${TMPDIR:-/tmp}/amneziawg-tools.XXXXXX")" || return 1
             if git clone --depth 1 https://github.com/amnezia-vpn/amneziawg-tools.git "$tools_tmp" 2>/dev/null; then
                 make -C "$tools_tmp/src" >/dev/null 2>&1 || true
                 make -C "$tools_tmp/src" install >/dev/null 2>&1 || true
-                rm -rf "$tools_tmp" 2>/dev/null || true
             fi
+            rm -rf -- "$tools_tmp" 2>/dev/null || true
         fi
 
         # Сборка модуля ядра amneziawg через Kbuild при наличии заголовков ядра
@@ -109,7 +110,8 @@ install_amneziawg_packages_task() {
         fi
 
         if [ -d "$kbuild_dir" ]; then
-            local kmod_tmp="/tmp/amneziawg-kmod-$$"
+            local kmod_tmp
+            kmod_tmp="$(mktemp -d "${TMPDIR:-/tmp}/amneziawg-kmod.XXXXXX")" || return 1
             if git clone --depth 1 https://github.com/amnezia-vpn/amneziawg-linux-kernel-module.git "$kmod_tmp" 2>/dev/null; then
                 patch_amnezia_dkms_kernel_compat "$kmod_tmp"
                 local _awg_make_jobs=""
@@ -125,8 +127,8 @@ install_amneziawg_packages_task() {
                     cp -f "$kmod_tmp/src/amneziawg.ko" "$mod_dest/amneziawg.ko" 2>/dev/null || true
                     depmod -a "$(uname -r)" 2>/dev/null || depmod -a 2>/dev/null || true
                 fi
-                rm -rf "$kmod_tmp" 2>/dev/null || true
             fi
+            rm -rf -- "$kmod_tmp" 2>/dev/null || true
         fi
 
         # Регистрация хука ядра для автоматической пересборки модуля при обновлении ядра Alpine
@@ -138,15 +140,15 @@ KDIR="/lib/modules/${TARGET_KERNEL}/build"
 [ -d "$KDIR" ] || KDIR="$(find /usr/src -maxdepth 1 -name "linux-headers-${TARGET_KERNEL}*" -type d 2>/dev/null | head -n1)"
 [ -d "$KDIR" ] || exit 0
 
-TMP_KMOD="/tmp/awg_kmod_hook_$$"
-git clone --depth 1 https://github.com/amnezia-vpn/amneziawg-linux-kernel-module.git "$TMP_KMOD" >/dev/null 2>&1 || exit 0
-make -C "$TMP_KMOD/src" KERNELDIR="$KDIR" >/dev/null 2>&1 || { rm -rf "$TMP_KMOD"; exit 0; }
+TMP_KMOD="$(mktemp -d "${TMPDIR:-/tmp}/awg_kmod_hook.XXXXXX")" || exit 0
+git clone --depth 1 https://github.com/amnezia-vpn/amneziawg-linux-kernel-module.git "$TMP_KMOD" >/dev/null 2>&1 || { rm -rf -- "$TMP_KMOD"; exit 0; }
+make -C "$TMP_KMOD/src" KERNELDIR="$KDIR" >/dev/null 2>&1 || { rm -rf -- "$TMP_KMOD"; exit 0; }
 if [ -f "$TMP_KMOD/src/amneziawg.ko" ]; then
     mkdir -p "/lib/modules/${TARGET_KERNEL}/extra"
     cp -f "$TMP_KMOD/src/amneziawg.ko" "/lib/modules/${TARGET_KERNEL}/extra/amneziawg.ko"
     depmod -a "${TARGET_KERNEL}" 2>/dev/null || true
 fi
-rm -rf "$TMP_KMOD"
+rm -rf -- "$TMP_KMOD"
 exit 0
 EOF_KHOOK
         chmod 755 /etc/kernel-hooks.d/50-amneziawg 2>/dev/null || true

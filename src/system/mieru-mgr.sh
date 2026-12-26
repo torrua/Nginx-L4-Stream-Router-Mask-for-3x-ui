@@ -223,15 +223,48 @@ for u in users:
 if not found:
     users.append({"name": username, "password": password})
 
-# Write to both possible locations
+# Atomically write to both possible locations without following symlinks
+import grp, tempfile
+mita_gid = None
+try:
+    mita_gid = grp.getgrnam("mita").gr_gid
+except Exception:
+    pass
+
+def _atomic_write_json(path, payload):
+    if os.path.islink(path):
+        raise RuntimeError(f"Refusing to overwrite symlink: {path}")
+    parent = os.path.dirname(path) or "."
+    if os.path.islink(parent):
+        raise RuntimeError(f"Refusing to write inside symlink directory: {parent}")
+    fd, tmp_path = tempfile.mkstemp(prefix=".mita-cfg.", dir=parent)
+    try:
+        os.fchmod(fd, 0o640)
+        if mita_gid is not None and os.geteuid() == 0:
+            try:
+                os.fchown(fd, 0, mita_gid)
+            except Exception:
+                pass
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except Exception:
+            pass
+        raise
+
 for p in [cfg_path, "/etc/mita/config.json", "/etc/mita_server_config.json"]:
     if p == cfg_path or os.path.isfile(p):
         try:
-            with open(p, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2)
-            os.chmod(p, 0o600)
-        except Exception:
-            pass
+            _atomic_write_json(p, data)
+        except Exception as exc:
+            if p == cfg_path:
+                print(f"  \033[0;31m✖ Ошибка записи конфигурации Mieru ({p}): {exc}\033[0m", file=sys.stderr)
+                sys.exit(1)
 
 # Determine port binding and transport for client
 bindings = data.get("portBindings", [])
@@ -427,18 +460,51 @@ if len(users) <= 1:
 
 data["users"] = [u for u in users if u.get("name") != username]
 
+import grp, tempfile
+mita_gid = None
+try:
+    mita_gid = grp.getgrnam("mita").gr_gid
+except Exception:
+    pass
+
+def _atomic_write_json(path, payload):
+    if os.path.islink(path):
+        raise RuntimeError(f"Refusing to overwrite symlink: {path}")
+    parent = os.path.dirname(path) or "."
+    if os.path.islink(parent):
+        raise RuntimeError(f"Refusing to write inside symlink directory: {parent}")
+    fd, tmp_path = tempfile.mkstemp(prefix=".mita-cfg.", dir=parent)
+    try:
+        os.fchmod(fd, 0o640)
+        if mita_gid is not None and os.geteuid() == 0:
+            try:
+                os.fchown(fd, 0, mita_gid)
+            except Exception:
+                pass
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except Exception:
+            pass
+        raise
+
 for p in [cfg_path, "/etc/mita/config.json", "/etc/mita_server_config.json"]:
     if p == cfg_path or os.path.isfile(p):
         try:
-            with open(p, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2)
-            os.chmod(p, 0o600)
-        except Exception:
-            pass
+            _atomic_write_json(p, data)
+        except Exception as exc:
+            if p == cfg_path:
+                print(f"  \033[0;31m✖ Ошибка записи конфигурации Mieru ({p}): {exc}\033[0m", file=sys.stderr)
+                sys.exit(1)
 
 client_dir = os.environ.get("MIERU_CLIENT_DIR") or "/root"
 client_file = os.path.join(client_dir, f"mieru-client-{username}.json")
-if os.path.isfile(client_file):
+if os.path.isfile(client_file) and not os.path.islink(client_file):
     try:
         os.remove(client_file)
     except Exception:
@@ -452,12 +518,14 @@ EOF_DEL
     fi
 
     if command -v chown >/dev/null 2>&1 && id -u mita >/dev/null 2>&1; then
-        chown mita:mita /etc/mita/config.json /etc/mita_server_config.json 2>/dev/null || true
+        chown root:mita /etc/mita/config.json /etc/mita_server_config.json 2>/dev/null || true
     fi
-    chmod 600 /etc/mita/config.json /etc/mita_server_config.json 2>/dev/null || true
+    chmod 640 /etc/mita/config.json /etc/mita_server_config.json 2>/dev/null || true
 
-    if command -v systemctl >/dev/null 2>&1; then
-        systemctl restart mita 2>/dev/null || true
+    if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet mita 2>/dev/null; then
+        systemctl restart mita 2>/dev/null || warn "Не удалось перезапустить mita через systemctl."
+    elif command -v rc-service >/dev/null 2>&1; then
+        rc-service mita restart 2>/dev/null || warn "Не удалось перезапустить mita через rc-service."
     fi
 
     echo ""

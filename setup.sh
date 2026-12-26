@@ -11107,6 +11107,7 @@ from __future__ import annotations
 import sys
 import os
 import re
+import shlex
 import json
 import zlib
 import time
@@ -11137,8 +11138,8 @@ def detect_container_name():
         return None
     try:
         res = subprocess.run(
-            "docker ps --format '{{.Names}}' 2>/dev/null",
-            shell=True, capture_output=True, text=True, timeout=5
+            ["docker", "ps", "--format", "{{.Names}}"],
+            capture_output=True, text=True, timeout=5
         )
     except Exception:
         return None
@@ -11148,9 +11149,6 @@ def detect_container_name():
     for cand in ("amnezia-awg2", "amnezia-awg", "awg-server"):
         if cand in names:
             return cand
-    for n in names:
-        if "amnezia" in n or "awg" in n:
-            return n
     return None
 
 def detect_execution_mode():
@@ -11164,7 +11162,10 @@ def detect_execution_mode():
     cand = detect_container_name()
     if cand:
         try:
-            res = subprocess.run(f"docker inspect -f '{{{{.State.Running}}}}' {cand} 2>/dev/null", shell=True, capture_output=True, text=True, timeout=5)
+            res = subprocess.run(
+                ["docker", "inspect", "-f", "{{.State.Running}}", cand],
+                capture_output=True, text=True, timeout=5
+            )
             if res.returncode == 0 and res.stdout.strip() == "true":
                 return "container", cand
         except Exception:
@@ -12349,6 +12350,36 @@ def add_client(
             "conf_content": conf_content if shred_privkey else None
         }
 
+def _remove_peer_from_conf(conf_text: str, pubkey: str) -> str:
+    """Safely removes the entire [Peer] section matching pubkey (and its preceding # client: comment)."""
+    lines = conf_text.splitlines()
+    out = []
+    i = 0
+    while i < len(lines):
+        stripped = lines[i].strip()
+        if stripped == "[Peer]":
+            j = i + 1
+            block_pub = None
+            while j < len(lines) and not lines[j].strip().startswith("[") and not lines[j].strip().startswith("# client:"):
+                m = re.match(r'^PublicKey\s*=\s*(\S+)', lines[j].strip())
+                if m:
+                    block_pub = m.group(1).strip()
+                j += 1
+            if block_pub == pubkey:
+                # Drop immediately preceding '# client:' comment (and blank lines right before it)
+                if out and out[-1].strip().startswith("# client:"):
+                    out.pop()
+                while out and out[-1].strip() == "":
+                    out.pop()
+                i = j
+                continue
+            out.extend(lines[i:j])
+            i = j
+            continue
+        out.append(lines[i])
+        i += 1
+    return ("\n".join(out).strip() + "\n") if out else ""
+
 def _remove_client_unlocked(client_name):
     table = load_clients_table()
     pubkey = None
@@ -12378,14 +12409,15 @@ def _remove_client_unlocked(client_name):
     save_clients_table(new_table)
 
     if pubkey:
-        if EXEC_MODE == "container" and CONTAINER:
-            run_cmd(f"docker exec {CONTAINER} awg set awg0 peer {pubkey} remove 2>/dev/null || true")
-        else:
-            run_cmd(f"awg set awg0 peer {pubkey} remove 2>/dev/null || true")
+        if is_valid_pubkey(pubkey):
+            q_pub = shlex.quote(pubkey)
+            if EXEC_MODE == "container" and CONTAINER:
+                run_cmd(f"docker exec {shlex.quote(CONTAINER)} awg set awg0 peer {q_pub} remove 2>/dev/null || true")
+            else:
+                run_cmd(f"awg set awg0 peer {q_pub} remove 2>/dev/null || true")
 
         if conf_text and pubkey in conf_text:
-            pattern = r'(?m)(?:# client:[^\n]*\n)?\[Peer\]\s*\nPublicKey\s*=\s*' + re.escape(pubkey) + r'[\s\S]*?(?=\n(?:# client:|\[Peer\]|$))'
-            content = re.sub(pattern, '', conf_text).strip() + "\n"
+            content = _remove_peer_from_conf(conf_text, pubkey)
             write_backend_file(get_conf_path(), content)
 
     if canonical_name and is_valid_client_name(canonical_name):
@@ -12442,14 +12474,15 @@ def block_client(client_name, reason="suspended"):
             return {"ok": False, "error": f"Client '{client_name}' not found"}
 
         # Zero-Downtime: remove peer instantly from active interface
-        if EXEC_MODE == "container" and CONTAINER:
-            run_cmd(f"docker exec {CONTAINER} awg set awg0 peer {pubkey} remove 2>/dev/null || true")
-        else:
-            run_cmd(f"awg set awg0 peer {pubkey} remove 2>/dev/null || true")
+        if is_valid_pubkey(pubkey):
+            q_pub = shlex.quote(pubkey)
+            if EXEC_MODE == "container" and CONTAINER:
+                run_cmd(f"docker exec {shlex.quote(CONTAINER)} awg set awg0 peer {q_pub} remove 2>/dev/null || true")
+            else:
+                run_cmd(f"awg set awg0 peer {q_pub} remove 2>/dev/null || true")
 
         if conf_text and pubkey in conf_text:
-            pattern = r'(?m)(?:# client:[^\n]*\n)?\[Peer\]\s*\nPublicKey\s*=\s*' + re.escape(pubkey) + r'[\s\S]*?(?=\n(?:# client:|\[Peer\]|$))'
-            new_conf = re.sub(pattern, '', conf_text).strip() + "\n"
+            new_conf = _remove_peer_from_conf(conf_text, pubkey)
             write_backend_file(get_conf_path(), new_conf)
 
         if client_entry:
@@ -12502,21 +12535,23 @@ def unblock_client(client_name, expires: str | None = None):
                 pubkey = client_name
                 c_name = client_name
 
-        if not pubkey:
-            return {"ok": False, "error": f"Client '{client_name}' not found"}
-        if not ip:
-            return {"ok": False, "error": f"IP address for client '{client_name}' not found"}
+        if not pubkey or not is_valid_pubkey(pubkey):
+            return {"ok": False, "error": f"Client '{client_name}' not found or invalid public key"}
+        if not ip or not re.fullmatch(r'[0-9a-fA-F.:/,\s]+', str(ip)):
+            return {"ok": False, "error": f"IP address for client '{client_name}' not found or invalid"}
 
+        q_pub = shlex.quote(pubkey)
+        q_ip = shlex.quote(str(ip).strip())
         psk_flag = ""
         if EXEC_MODE == "container" and CONTAINER:
             psk_flag = "preshared-key /opt/amnezia/awg/wireguard_psk.key "
-            run_cmd(f"docker exec {CONTAINER} awg set awg0 peer {pubkey} {psk_flag}allowed-ips {ip}", check=True)
+            run_cmd(f"docker exec {shlex.quote(CONTAINER)} awg set awg0 peer {q_pub} {psk_flag}allowed-ips {q_ip}", check=True)
         else:
             for p_cand in ("/etc/amnezia/amneziawg/wireguard_psk.key", str(AWG_DIR / "keys" / "server_psk.key")):
                 if safe_exists(p_cand):
-                    psk_flag = f"preshared-key {p_cand} "
+                    psk_flag = f"preshared-key {shlex.quote(p_cand)} "
                     break
-            run_cmd(f"awg set awg0 peer {pubkey} {psk_flag}allowed-ips {ip}", check=True)
+            run_cmd(f"awg set awg0 peer {q_pub} {psk_flag}allowed-ips {q_ip}", check=True)
 
         if pubkey not in conf_text:
             server_psk = get_server_psk()
@@ -12755,16 +12790,26 @@ def restore_configs(archive_path_str: str):
                     if f:
                         write_backend_file(get_clients_table_path(), f.read().decode("utf-8"))
                 elif member.name.startswith("profiles/"):
+                    if not member.isfile():
+                        continue
                     base = Path(member.name).name
+                    if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}\.(conf|vpnuri)', base):
+                        return {"ok": False, "error": f"Unsafe profile filename in archive: '{member.name}'. Restore aborted."}
+                    dest = AWG_DIR / base
+                    if dest.is_symlink() or not dest.resolve().is_relative_to(AWG_DIR.resolve()):
+                        return {"ok": False, "error": f"Unsafe profile destination: '{dest}'. Restore aborted."}
                     f = tar.extractfile(member)
                     if f:
-                        (AWG_DIR / base).write_bytes(f.read())
-                        (AWG_DIR / base).chmod(0o600)
+                        fd = os.open(str(dest), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                        try:
+                            os.write(fd, f.read())
+                        finally:
+                            os.close(fd)
 
     # Sync running interface
     ensure_backend_networking()
     if EXEC_MODE == "container" and CONTAINER:
-        run_cmd(f"docker restart {CONTAINER} 2>/dev/null || true")
+        run_cmd(f"docker restart {shlex.quote(CONTAINER)} 2>/dev/null || true")
     else:
         run_cmd("systemctl restart awg-quick@awg0 2>/dev/null || true")
 
@@ -14661,8 +14706,11 @@ setup_mieru_service() {
         fi
     fi
     mkdir -p "$(dirname "$m_cfg_file")" /var/lib/mita /var/run/mita 2>/dev/null || true
-    chown -R mita:mita "$(dirname "$m_cfg_file")" /var/lib/mita /var/run/mita 2>/dev/null || true
-    chmod 750 "$(dirname "$m_cfg_file")" /var/lib/mita /var/run/mita 2>/dev/null || true
+    # Keep /etc/mita owned by root:mita so a compromised mita daemon cannot replace config.json with a symlink
+    chown root:mita "$(dirname "$m_cfg_file")" 2>/dev/null || chown root:root "$(dirname "$m_cfg_file")" 2>/dev/null || true
+    chmod 750 "$(dirname "$m_cfg_file")" 2>/dev/null || true
+    chown -R mita:mita /var/lib/mita /var/run/mita 2>/dev/null || true
+    chmod 750 /var/lib/mita /var/run/mita 2>/dev/null || true
 
     local py_cmd="${PYTHON_CMD:-}"
     if [ -z "$py_cmd" ]; then
@@ -15087,15 +15135,48 @@ for u in users:
 if not found:
     users.append({"name": username, "password": password})
 
-# Write to both possible locations
+# Atomically write to both possible locations without following symlinks
+import grp, tempfile
+mita_gid = None
+try:
+    mita_gid = grp.getgrnam("mita").gr_gid
+except Exception:
+    pass
+
+def _atomic_write_json(path, payload):
+    if os.path.islink(path):
+        raise RuntimeError(f"Refusing to overwrite symlink: {path}")
+    parent = os.path.dirname(path) or "."
+    if os.path.islink(parent):
+        raise RuntimeError(f"Refusing to write inside symlink directory: {parent}")
+    fd, tmp_path = tempfile.mkstemp(prefix=".mita-cfg.", dir=parent)
+    try:
+        os.fchmod(fd, 0o640)
+        if mita_gid is not None and os.geteuid() == 0:
+            try:
+                os.fchown(fd, 0, mita_gid)
+            except Exception:
+                pass
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except Exception:
+            pass
+        raise
+
 for p in [cfg_path, "/etc/mita/config.json", "/etc/mita_server_config.json"]:
     if p == cfg_path or os.path.isfile(p):
         try:
-            with open(p, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2)
-            os.chmod(p, 0o600)
-        except Exception:
-            pass
+            _atomic_write_json(p, data)
+        except Exception as exc:
+            if p == cfg_path:
+                print(f"  \033[0;31m✖ Ошибка записи конфигурации Mieru ({p}): {exc}\033[0m", file=sys.stderr)
+                sys.exit(1)
 
 # Determine port binding and transport for client
 bindings = data.get("portBindings", [])
@@ -15291,18 +15372,51 @@ if len(users) <= 1:
 
 data["users"] = [u for u in users if u.get("name") != username]
 
+import grp, tempfile
+mita_gid = None
+try:
+    mita_gid = grp.getgrnam("mita").gr_gid
+except Exception:
+    pass
+
+def _atomic_write_json(path, payload):
+    if os.path.islink(path):
+        raise RuntimeError(f"Refusing to overwrite symlink: {path}")
+    parent = os.path.dirname(path) or "."
+    if os.path.islink(parent):
+        raise RuntimeError(f"Refusing to write inside symlink directory: {parent}")
+    fd, tmp_path = tempfile.mkstemp(prefix=".mita-cfg.", dir=parent)
+    try:
+        os.fchmod(fd, 0o640)
+        if mita_gid is not None and os.geteuid() == 0:
+            try:
+                os.fchown(fd, 0, mita_gid)
+            except Exception:
+                pass
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except Exception:
+            pass
+        raise
+
 for p in [cfg_path, "/etc/mita/config.json", "/etc/mita_server_config.json"]:
     if p == cfg_path or os.path.isfile(p):
         try:
-            with open(p, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2)
-            os.chmod(p, 0o600)
-        except Exception:
-            pass
+            _atomic_write_json(p, data)
+        except Exception as exc:
+            if p == cfg_path:
+                print(f"  \033[0;31m✖ Ошибка записи конфигурации Mieru ({p}): {exc}\033[0m", file=sys.stderr)
+                sys.exit(1)
 
 client_dir = os.environ.get("MIERU_CLIENT_DIR") or "/root"
 client_file = os.path.join(client_dir, f"mieru-client-{username}.json")
-if os.path.isfile(client_file):
+if os.path.isfile(client_file) and not os.path.islink(client_file):
     try:
         os.remove(client_file)
     except Exception:
@@ -15316,12 +15430,14 @@ EOF_DEL
     fi
 
     if command -v chown >/dev/null 2>&1 && id -u mita >/dev/null 2>&1; then
-        chown mita:mita /etc/mita/config.json /etc/mita_server_config.json 2>/dev/null || true
+        chown root:mita /etc/mita/config.json /etc/mita_server_config.json 2>/dev/null || true
     fi
-    chmod 600 /etc/mita/config.json /etc/mita_server_config.json 2>/dev/null || true
+    chmod 640 /etc/mita/config.json /etc/mita_server_config.json 2>/dev/null || true
 
-    if command -v systemctl >/dev/null 2>&1; then
-        systemctl restart mita 2>/dev/null || true
+    if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet mita 2>/dev/null; then
+        systemctl restart mita 2>/dev/null || warn "Не удалось перезапустить mita через systemctl."
+    elif command -v rc-service >/dev/null 2>&1; then
+        rc-service mita restart 2>/dev/null || warn "Не удалось перезапустить mita через rc-service."
     fi
 
     echo ""

@@ -860,8 +860,11 @@ setup_mieru_service() {
         fi
     fi
     mkdir -p "$(dirname "$m_cfg_file")" /var/lib/mita /var/run/mita 2>/dev/null || true
-    chown -R mita:mita "$(dirname "$m_cfg_file")" /var/lib/mita /var/run/mita 2>/dev/null || true
-    chmod 750 "$(dirname "$m_cfg_file")" /var/lib/mita /var/run/mita 2>/dev/null || true
+    # Keep /etc/mita owned by root:mita so a compromised mita daemon cannot replace config.json with a symlink
+    chown root:mita "$(dirname "$m_cfg_file")" 2>/dev/null || chown root:root "$(dirname "$m_cfg_file")" 2>/dev/null || true
+    chmod 750 "$(dirname "$m_cfg_file")" 2>/dev/null || true
+    chown -R mita:mita /var/lib/mita /var/run/mita 2>/dev/null || true
+    chmod 750 /var/lib/mita /var/run/mita 2>/dev/null || true
 
     local py_cmd="${PYTHON_CMD:-}"
     if [ -z "$py_cmd" ]; then

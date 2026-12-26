@@ -460,13 +460,17 @@ find_config_file() {
     if [ "${EUID:-$(id -u)}" -ne 0 ]; then
         dirs=(. "$script_dir" /etc /root)
     else
-        # When running as root, do not blindly load from arbitrary current working dir (T13.C09)
-        dirs=("$script_dir" /etc /root)
+        # When running as root, never load from CWD or relative paths (T13.C09)
+        if [[ -n "$script_dir" && "$script_dir" == /* && "$script_dir" != "/." ]]; then
+            dirs=("$script_dir" /etc /root)
+        else
+            dirs=(/etc /root)
+        fi
     fi
     for directory in "${dirs[@]}"; do
         [ -d "$directory" ] || continue
         candidate="$directory/server-setup.env"
-        if [ -f "$candidate" ]; then
+        if [ -f "$candidate" ] && [ ! -L "$candidate" ]; then
             printf '%s\n' "$candidate"
             return 0
         fi
@@ -478,13 +482,19 @@ load_config_data_safe() {
     local env_file="$1"
     [ -f "$env_file" ] || return 1
 
-    # Security check: if running as root, reject world-writable config files (T13.C09)
-    if [ "${EUID:-$(id -u)}" -eq 0 ] && command -v stat >/dev/null 2>&1; then
-        local perms
-        perms=$(stat -c "%a" "$env_file" 2>/dev/null || stat -f "%Lp" "$env_file" 2>/dev/null || true)
-        if [[ "$perms" =~ [2367]$ ]]; then
-            echo "[ERROR] Security violation: $env_file is world-writable (mode $perms)! Refusing to load." >&2
+    # Security check: if running as root, reject symlinks and group/world-writable config files (T13.C09)
+    if [ "${EUID:-$(id -u)}" -eq 0 ]; then
+        if [ -L "$env_file" ]; then
+            echo "[ERROR] Security violation: $env_file is a symlink! Refusing to load." >&2
             return 1
+        fi
+        if command -v stat >/dev/null 2>&1; then
+            local perms
+            perms=$(stat -c "%a" "$env_file" 2>/dev/null || stat -f "%Lp" "$env_file" 2>/dev/null || true)
+            if [[ "$perms" =~ [2367]$ ]] || [[ "$perms" =~ [2367][0-7]$ ]]; then
+                echo "[ERROR] Security violation: $env_file is group/world-writable (mode $perms)! Refusing to load." >&2
+                return 1
+            fi
         fi
     fi
 
@@ -509,7 +519,7 @@ load_config_data_safe() {
             # Security check: forbid overwriting critical system environment variables
             local upper_key="${key^^}"
             case "$upper_key" in
-                PATH|LD_PRELOAD|LD_LIBRARY_PATH|LD_AUDIT|IFS|SHELL|EUID|UID|PPID|BASH_ENV|ENV|CDPATH|PYTHONPATH|PYTHONHOME|PROMPT_COMMAND|BASHOPTS|BASH_OPTS|SHELLOPTS|GLOBIGNORE|BASH_XTRACEFD)
+                PATH|LD_*|IFS|SHELL|EUID|UID|PPID|BASH_ENV|ENV|CDPATH|PYTHON*|PROMPT_COMMAND|BASHOPTS|BASH_OPTS|SHELLOPTS|GLOBIGNORE|BASH_XTRACEFD|BASH_FUNC_*|DB_PATH|SCRIPT_DIR|ROOT_DIR|MANIFEST_FILE|CONFIG_FILE|VPN_STACK_LOCK_FILE|OPENSSL_CONF|HOME|TMPDIR|TEMP|TMP|PS4|TEST_YABS_RUNNER|XDG_*)
                     echo "[ERROR] Security violation in $env_file line $line_no: overwriting critical system variable '$key' is forbidden!" >&2
                     return 1
                     ;;
@@ -2320,13 +2330,17 @@ find_config_file() {
     if [ "${EUID:-$(id -u)}" -ne 0 ]; then
         dirs=(. "$script_dir" /etc /root)
     else
-        # When running as root, do not blindly load from arbitrary current working dir (T13.C09)
-        dirs=("$script_dir" /etc /root)
+        # When running as root, never load from CWD or relative paths (T13.C09)
+        if [[ -n "$script_dir" && "$script_dir" == /* && "$script_dir" != "/." ]]; then
+            dirs=("$script_dir" /etc /root)
+        else
+            dirs=(/etc /root)
+        fi
     fi
     for directory in "${dirs[@]}"; do
         [ -d "$directory" ] || continue
         candidate="$directory/server-setup.env"
-        if [ -f "$candidate" ]; then
+        if [ -f "$candidate" ] && [ ! -L "$candidate" ]; then
             printf '%s\n' "$candidate"
             return 0
         fi
@@ -2338,13 +2352,19 @@ load_config_data_safe() {
     local env_file="$1"
     [ -f "$env_file" ] || return 1
 
-    # Security check: if running as root, reject world-writable config files (T13.C09)
-    if [ "${EUID:-$(id -u)}" -eq 0 ] && command -v stat >/dev/null 2>&1; then
-        local perms
-        perms=$(stat -c "%a" "$env_file" 2>/dev/null || stat -f "%Lp" "$env_file" 2>/dev/null || true)
-        if [[ "$perms" =~ [2367]$ ]]; then
-            echo "[ERROR] Security violation: $env_file is world-writable (mode $perms)! Refusing to load." >&2
+    # Security check: if running as root, reject symlinks and group/world-writable config files (T13.C09)
+    if [ "${EUID:-$(id -u)}" -eq 0 ]; then
+        if [ -L "$env_file" ]; then
+            echo "[ERROR] Security violation: $env_file is a symlink! Refusing to load." >&2
             return 1
+        fi
+        if command -v stat >/dev/null 2>&1; then
+            local perms
+            perms=$(stat -c "%a" "$env_file" 2>/dev/null || stat -f "%Lp" "$env_file" 2>/dev/null || true)
+            if [[ "$perms" =~ [2367]$ ]] || [[ "$perms" =~ [2367][0-7]$ ]]; then
+                echo "[ERROR] Security violation: $env_file is group/world-writable (mode $perms)! Refusing to load." >&2
+                return 1
+            fi
         fi
     fi
 
@@ -2369,7 +2389,7 @@ load_config_data_safe() {
             # Security check: forbid overwriting critical system environment variables
             local upper_key="${key^^}"
             case "$upper_key" in
-                PATH|LD_PRELOAD|LD_LIBRARY_PATH|LD_AUDIT|IFS|SHELL|EUID|UID|PPID|BASH_ENV|ENV|CDPATH|PYTHONPATH|PYTHONHOME|PROMPT_COMMAND|BASHOPTS|BASH_OPTS|SHELLOPTS|GLOBIGNORE|BASH_XTRACEFD)
+                PATH|LD_*|IFS|SHELL|EUID|UID|PPID|BASH_ENV|ENV|CDPATH|PYTHON*|PROMPT_COMMAND|BASHOPTS|BASH_OPTS|SHELLOPTS|GLOBIGNORE|BASH_XTRACEFD|BASH_FUNC_*|DB_PATH|SCRIPT_DIR|ROOT_DIR|MANIFEST_FILE|CONFIG_FILE|VPN_STACK_LOCK_FILE|OPENSSL_CONF|HOME|TMPDIR|TEMP|TMP|PS4|TEST_YABS_RUNNER|XDG_*)
                     echo "[ERROR] Security violation in $env_file line $line_no: overwriting critical system variable '$key' is forbidden!" >&2
                     return 1
                     ;;
@@ -8251,9 +8271,29 @@ EOF_CLEAN_JSON
     DNSTT_CLI=""
     DNSTT_PUBKEY=""
     for c_env in "/run/3xui_unified_client.env" "/tmp/3xui_unified_client.env"; do
-        if [ -f "$c_env" ]; then
-            # shellcheck disable=SC1090
-            source "$c_env"
+        if [ -f "$c_env" ] && [ ! -L "$c_env" ]; then
+            if [ "${EUID:-$(id -u)}" -eq 0 ] && command -v stat >/dev/null 2>&1; then
+                _c_owner=$(stat -c "%u" "$c_env" 2>/dev/null || echo "")
+                _c_perms=$(stat -c "%a" "$c_env" 2>/dev/null || echo "")
+                if [ "$_c_owner" != "0" ] || [[ "$_c_perms" =~ [2367]$ ]] || [[ "$_c_perms" =~ [2367][0-7]$ ]]; then
+                    continue
+                fi
+            fi
+            while IFS= read -r _c_line || [ -n "$_c_line" ]; do
+                _c_line="${_c_line%$'\r'}"
+                if [[ "$_c_line" =~ ^(MTPROTO_SECRET|MTPROTO_BOT_SECRET|MASQUE_URI|SHADOWTLS_URI|SS_SHADOWTLS_URI|WSTUNNEL_CLI|WSTUNNEL_URI|ZAPRET_INFO|NAIVE_URI|DNSTT_CLI|DNSTT_PUBKEY)=(.*)$ ]]; then
+                    _c_key="${BASH_REMATCH[1]}"
+                    _c_val="${BASH_REMATCH[2]}"
+                    if [[ "$_c_val" =~ ^\'(.*)\'$ ]]; then
+                        _c_val="${BASH_REMATCH[1]}"
+                    elif [[ "$_c_val" =~ ^\"(.*)\"$ ]]; then
+                        _c_val="${BASH_REMATCH[1]}"
+                        _c_val="${_c_val//\\\"/\"}"
+                        _c_val="${_c_val//\\\\/\\}"
+                    fi
+                    printf -v "$_c_key" '%s' "$_c_val"
+                fi
+            done < "$c_env"
             break
         fi
     done

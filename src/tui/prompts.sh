@@ -1361,7 +1361,7 @@ if [ -z "$CONFIG_FILE" ]; then
     CONFIG_FILE=$(find_config_file "$SCRIPT_DIR" || true)
     if [ -n "$CONFIG_FILE" ]; then
         log "Автообнаружен конфигурационный файл: $CONFIG_FILE"
-    elif [ "$NON_INTERACTIVE" -eq 0 ] && [ -f "./.env" ]; then
+    elif [ "$NON_INTERACTIVE" -eq 0 ] && [ "${EUID:-$(id -u)}" -ne 0 ] && [ -f "./.env" ] && [ ! -L "./.env" ]; then
         CONFIG_FILE="./.env"
         warn "Автообнаружен конфигурационный файл: $CONFIG_FILE (убедитесь, что он предназначен для этого скрипта)"
     fi

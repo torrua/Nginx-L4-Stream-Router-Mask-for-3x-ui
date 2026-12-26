@@ -794,9 +794,29 @@ EOF_CLEAN_JSON
     DNSTT_CLI=""
     DNSTT_PUBKEY=""
     for c_env in "/run/3xui_unified_client.env" "/tmp/3xui_unified_client.env"; do
-        if [ -f "$c_env" ]; then
-            # shellcheck disable=SC1090
-            source "$c_env"
+        if [ -f "$c_env" ] && [ ! -L "$c_env" ]; then
+            if [ "${EUID:-$(id -u)}" -eq 0 ] && command -v stat >/dev/null 2>&1; then
+                _c_owner=$(stat -c "%u" "$c_env" 2>/dev/null || echo "")
+                _c_perms=$(stat -c "%a" "$c_env" 2>/dev/null || echo "")
+                if [ "$_c_owner" != "0" ] || [[ "$_c_perms" =~ [2367]$ ]] || [[ "$_c_perms" =~ [2367][0-7]$ ]]; then
+                    continue
+                fi
+            fi
+            while IFS= read -r _c_line || [ -n "$_c_line" ]; do
+                _c_line="${_c_line%$'\r'}"
+                if [[ "$_c_line" =~ ^(MTPROTO_SECRET|MTPROTO_BOT_SECRET|MASQUE_URI|SHADOWTLS_URI|SS_SHADOWTLS_URI|WSTUNNEL_CLI|WSTUNNEL_URI|ZAPRET_INFO|NAIVE_URI|DNSTT_CLI|DNSTT_PUBKEY)=(.*)$ ]]; then
+                    _c_key="${BASH_REMATCH[1]}"
+                    _c_val="${BASH_REMATCH[2]}"
+                    if [[ "$_c_val" =~ ^\'(.*)\'$ ]]; then
+                        _c_val="${BASH_REMATCH[1]}"
+                    elif [[ "$_c_val" =~ ^\"(.*)\"$ ]]; then
+                        _c_val="${BASH_REMATCH[1]}"
+                        _c_val="${_c_val//\\\"/\"}"
+                        _c_val="${_c_val//\\\\/\\}"
+                    fi
+                    printf -v "$_c_key" '%s' "$_c_val"
+                fi
+            done < "$c_env"
             break
         fi
     done

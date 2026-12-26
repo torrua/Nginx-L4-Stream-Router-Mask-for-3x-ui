@@ -2396,9 +2396,13 @@ if is_true "${ENABLE_WEB_STACK:-y}"; then
     if [ -n "$WAN_IP" ]; then
         valid_domains=()
         for dom in "${ALL_DOMAINS[@]}"; do
+            if [[ ! "$dom" =~ ^[A-Za-z0-9.-]+$ ]]; then
+                warn "Пропуск некорректного доменного имени: $dom"
+                continue
+            fi
             resolved_ip=$(getent ahosts "$dom" 2>/dev/null | awk '{print $1}' | head -n1 || echo "")
             if [ -z "$resolved_ip" ]; then
-                resolved_ip=$(python3 -c "import socket; print(socket.gethostbyname('$dom'))" 2>/dev/null || echo "")
+                resolved_ip=$(python3 -c 'import socket, sys; print(socket.gethostbyname(sys.argv[1]))' "$dom" 2>/dev/null || echo "")
             fi
             if [ -z "$resolved_ip" ] && command -v dig >/dev/null 2>&1; then
                 resolved_ip=$(dig +short "$dom" @1.1.1.1 2>/dev/null | tail -n1 || echo "")

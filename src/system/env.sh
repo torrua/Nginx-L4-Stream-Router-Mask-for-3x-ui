@@ -51,7 +51,10 @@ from pathlib import Path
 
 with sqlite3.connect(Path(sys.argv[1]).resolve().as_uri() + "?mode=ro", uri=True) as conn:
     row = conn.execute("SELECT value FROM settings WHERE key='webBasePath'").fetchone()
-    print((row[0] if row else "") or "")
+    val = (row[0] if row else "") or ""
+    if any(ch in val for ch in ("\r", "\n", "\x00", '"', "'", "\\", "`", "$")):
+        val = ""
+    print(val)
 EOF_PANEL_PATH
         return $?
     done
@@ -76,9 +79,9 @@ from pathlib import Path
 try:
     with sqlite3.connect(Path(sys.argv[1]).resolve().as_uri() + "?mode=ro", uri=True) as conn:
         row = conn.execute("SELECT username FROM users LIMIT 1").fetchone()
-        u = (row[0] if row else "") or ""
-        if u and u.strip() != "admin":
-            print(u.strip())
+        u = ((row[0] if row else "") or "").strip()
+        if u and u != "admin" and not any(ch in u for ch in ("\r", "\n", "\x00", '"', "'", "\\", "`", "$")):
+            print(u)
 except Exception:
     pass
 EOF_ADMIN_USER
@@ -265,6 +268,17 @@ reconstruct_arrays_from_vars() {
     else
         ADMIN_USERNAME="${ADMIN_USERNAME:-admin}"
     fi
+    # Strip CR/LF and escape double-quote metacharacters for serialized fields
+    ADMIN_USERNAME="${ADMIN_USERNAME//$'\r'/}"
+    ADMIN_USERNAME="${ADMIN_USERNAME//$'\n'/}"
+    _save_panel_path="${_save_panel_path//$'\r'/}"
+    _save_panel_path="${_save_panel_path//$'\n'/}"
+    local _esc_admin_username _esc_panel_path _esc_sub_path _esc_sub_clash_path _esc_xhttp_path
+    _esc_admin_username="${ADMIN_USERNAME//\\/\\\\}"; _esc_admin_username="${_esc_admin_username//\"/\\\"}"; _esc_admin_username="${_esc_admin_username//\`/}"; _esc_admin_username="${_esc_admin_username//\$/}"
+    _esc_panel_path="${_save_panel_path//\\/\\\\}"; _esc_panel_path="${_esc_panel_path//\"/\\\"}"; _esc_panel_path="${_esc_panel_path//\`/}"; _esc_panel_path="${_esc_panel_path//\$/}"
+    _esc_sub_path="${_save_sub_path//$'\r'/}"; _esc_sub_path="${_esc_sub_path//$'\n'/}"; _esc_sub_path="${_esc_sub_path//\"/\\\"}"
+    _esc_sub_clash_path="${_save_sub_clash_path//$'\r'/}"; _esc_sub_clash_path="${_esc_sub_clash_path//$'\n'/}"; _esc_sub_clash_path="${_esc_sub_clash_path//\"/\\\"}"
+    _esc_xhttp_path="${_save_xhttp_path//$'\r'/}"; _esc_xhttp_path="${_esc_xhttp_path//$'\n'/}"; _esc_xhttp_path="${_esc_xhttp_path//\"/\\\"}"
     ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
     DECOY_MODE="${DECOY_MODE:-1}"
     SSL_ENGINE_CHOICE="${SSL_ENGINE_CHOICE:-1}"
@@ -438,6 +452,17 @@ finalize_installation_config() {
     else
         ADMIN_USERNAME="${ADMIN_USERNAME:-admin}"
     fi
+    # Strip CR/LF and escape double-quote metacharacters for serialized fields
+    ADMIN_USERNAME="${ADMIN_USERNAME//$'\r'/}"
+    ADMIN_USERNAME="${ADMIN_USERNAME//$'\n'/}"
+    _save_panel_path="${_save_panel_path//$'\r'/}"
+    _save_panel_path="${_save_panel_path//$'\n'/}"
+    local _esc_admin_username _esc_panel_path _esc_sub_path _esc_sub_clash_path _esc_xhttp_path
+    _esc_admin_username="${ADMIN_USERNAME//\\/\\\\}"; _esc_admin_username="${_esc_admin_username//\"/\\\"}"; _esc_admin_username="${_esc_admin_username//\`/}"; _esc_admin_username="${_esc_admin_username//\$/}"
+    _esc_panel_path="${_save_panel_path//\\/\\\\}"; _esc_panel_path="${_esc_panel_path//\"/\\\"}"; _esc_panel_path="${_esc_panel_path//\`/}"; _esc_panel_path="${_esc_panel_path//\$/}"
+    _esc_sub_path="${_save_sub_path//$'\r'/}"; _esc_sub_path="${_esc_sub_path//$'\n'/}"; _esc_sub_path="${_esc_sub_path//\"/\\\"}"
+    _esc_sub_clash_path="${_save_sub_clash_path//$'\r'/}"; _esc_sub_clash_path="${_esc_sub_clash_path//$'\n'/}"; _esc_sub_clash_path="${_esc_sub_clash_path//\"/\\\"}"
+    _esc_xhttp_path="${_save_xhttp_path//$'\r'/}"; _esc_xhttp_path="${_esc_xhttp_path//$'\n'/}"; _esc_xhttp_path="${_esc_xhttp_path//\"/\\\"}"
         ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
         if is_true "${AUTO_SETUP_3XUI:-y}" && [ -z "$ADMIN_PASSWORD" ] &&
            [ ! -s "${DB_PATH:-/etc/x-ui/x-ui.db}" ] && [ ! -s /usr/local/x-ui/bin/x-ui.db ]; then
@@ -559,6 +584,17 @@ save_session_state() {
     else
         ADMIN_USERNAME="${ADMIN_USERNAME:-admin}"
     fi
+    # Strip CR/LF and escape double-quote metacharacters for serialized fields
+    ADMIN_USERNAME="${ADMIN_USERNAME//$'\r'/}"
+    ADMIN_USERNAME="${ADMIN_USERNAME//$'\n'/}"
+    _save_panel_path="${_save_panel_path//$'\r'/}"
+    _save_panel_path="${_save_panel_path//$'\n'/}"
+    local _esc_admin_username _esc_panel_path _esc_sub_path _esc_sub_clash_path _esc_xhttp_path
+    _esc_admin_username="${ADMIN_USERNAME//\\/\\\\}"; _esc_admin_username="${_esc_admin_username//\"/\\\"}"; _esc_admin_username="${_esc_admin_username//\`/}"; _esc_admin_username="${_esc_admin_username//\$/}"
+    _esc_panel_path="${_save_panel_path//\\/\\\\}"; _esc_panel_path="${_esc_panel_path//\"/\\\"}"; _esc_panel_path="${_esc_panel_path//\`/}"; _esc_panel_path="${_esc_panel_path//\$/}"
+    _esc_sub_path="${_save_sub_path//$'\r'/}"; _esc_sub_path="${_esc_sub_path//$'\n'/}"; _esc_sub_path="${_esc_sub_path//\"/\\\"}"
+    _esc_sub_clash_path="${_save_sub_clash_path//$'\r'/}"; _esc_sub_clash_path="${_esc_sub_clash_path//$'\n'/}"; _esc_sub_clash_path="${_esc_sub_clash_path//\"/\\\"}"
+    _esc_xhttp_path="${_save_xhttp_path//$'\r'/}"; _esc_xhttp_path="${_esc_xhttp_path//$'\n'/}"; _esc_xhttp_path="${_esc_xhttp_path//\"/\\\"}"
 
     local save_tmp
     save_tmp=$(mktemp "${save_path}.tmp.XXXXXX") || { umask "$old_umask"; return 1; }
@@ -600,18 +636,18 @@ CREDS_SETUP_MODE="${CREDS_SETUP_MODE:-0}"
 REALITY_FALLBACK_PORT="${REALITY_FALLBACK_PORT:-9443}"
 
 PANEL_PORT="${PANEL_PORT:-10443}"
-PANEL_PATH="${_save_panel_path}"
-PANEL_PUBLIC_URL="https://${PRIMARY_DOMAIN:-}/${_save_panel_path}/"
+PANEL_PATH="${_esc_panel_path}"
+PANEL_PUBLIC_URL="https://${PRIMARY_DOMAIN:-}/${_esc_panel_path}/"
 PANEL_EXTERNAL_PORT="443"
-ADMIN_USERNAME="${ADMIN_USERNAME:-admin}"
+ADMIN_USERNAME="${_esc_admin_username}"
 ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
 SERVER_PREFIX="${SERVER_PREFIX:-Server}"
 SUB_PORT="${SUB_PORT:-55443}"
-SUB_PATH="${_save_sub_path}"
-SUB_CLASH_PATH="${_save_sub_clash_path}"
+SUB_PATH="${_esc_sub_path}"
+SUB_CLASH_PATH="${_esc_sub_clash_path}"
 SUB_TITLE="${SUB_TITLE:-${SERVER_PREFIX:-Server}}"
 XHTTP_STREAM_PORT="${XHTTP_STREAM_PORT:-50443}"
-XHTTP_STREAM_PATH="${_save_xhttp_path}"
+XHTTP_STREAM_PATH="${_esc_xhttp_path}"
 
 ENABLE_HY2="$hy2_save"
 HY2_PORT="${HY2_PORT:-443}"

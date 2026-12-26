@@ -159,17 +159,13 @@ setup_masque_service() {
     if [ ! -x "${bin_dir}/sing-box" ]; then
         local sb_tmp
         sb_tmp="$(mktemp -d "${TMPDIR:-/tmp}/sing-box.XXXXXX")" || { warn "Не удалось создать временный каталог для sing-box."; return 1; }
-        local sb_urls=()
+        local sb_comps=("sing-box-masque")
         if is_openrc || [ "${ID:-}" = "alpine" ]; then
-            sb_urls+=(
-                "https://github.com/SagerNet/sing-box/releases/download/v${sb_ver}/sing-box-${sb_ver}-linux-${sb_arch}-musl.tar.gz"
-            )
+            sb_comps=("sing-box-masque-musl" "sing-box-masque")
         fi
-        sb_urls+=(
-            "https://github.com/SagerNet/sing-box/releases/download/v${sb_ver}/sing-box-${sb_ver}-linux-${sb_arch}.tar.gz"
-        )
-        for u in "${sb_urls[@]}"; do
-            if curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 90 --max-filesize 157286400 "$u" -o "$sb_tmp/sb.tar.gz" 2>/dev/null; then
+        local _sb_comp
+        for _sb_comp in "${sb_comps[@]}"; do
+            if download_manifest_component "$_sb_comp" "$sb_tmp/sb.tar.gz" "$sb_arch"; then
                 if tar -zxf "$sb_tmp/sb.tar.gz" -C "$sb_tmp" --strip-components=1 2>/dev/null; then
                     if [ -f "$sb_tmp/sing-box" ] && [ ! -L "$sb_tmp/sing-box" ]; then
                         cp -f -- "$sb_tmp/sing-box" "${bin_dir}/sing-box"
@@ -532,13 +528,7 @@ setup_naive_service() {
     if [ ! -x "$caddy_bin" ]; then
         local caddy_tmp
         caddy_tmp="$(mktemp -d "${TMPDIR:-/tmp}/caddy_naive.XXXXXX")" || { warn "Не удалось создать временный каталог для caddy-naive."; return 1; }
-        local rel_ver="${SCRIPT_VERSION:-v9.1.0}"
-        [[ "$rel_ver" == "__VERSION__" ]] && rel_ver="v9.1.0"
-        [[ "$rel_ver" != v* ]] && rel_ver="v${rel_ver}"
-        local dl_url="https://github.com/torrua/Nginx-L4-Stream-Router-Mask-for-3x-ui/releases/download/${rel_ver}/caddy-naive-linux-${caddy_arch}.tar.gz"
-        local dl_fallback="https://github.com/torrua/Nginx-L4-Stream-Router-Mask-for-3x-ui/releases/download/v9.1.0/caddy-naive-linux-${caddy_arch}.tar.gz"
-        if curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 90 --max-filesize 157286400 "$dl_url" -o "$caddy_tmp/caddy.tar.gz" 2>/dev/null || \
-           curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 90 --max-filesize 157286400 "$dl_fallback" -o "$caddy_tmp/caddy.tar.gz" 2>/dev/null; then
+        if download_manifest_component "caddy-naive" "$caddy_tmp/caddy.tar.gz" "$caddy_arch"; then
             if tar -zxf "$caddy_tmp/caddy.tar.gz" -C "$caddy_tmp" 2>/dev/null; then
                 if [ -f "$caddy_tmp/caddy-naive" ] && [ ! -L "$caddy_tmp/caddy-naive" ]; then
                     cp -f -- "$caddy_tmp/caddy-naive" "${bin_dir}/caddy-naive"
@@ -701,13 +691,7 @@ setup_dnstt_service() {
     if [ ! -x "$dnstt_bin" ]; then
         local dnstt_tmp
         dnstt_tmp="$(mktemp -d "${TMPDIR:-/tmp}/dnstt.XXXXXX")" || { warn "Не удалось создать временный каталог для dnstt."; return 1; }
-        local rel_ver="${SCRIPT_VERSION:-v9.1.0}"
-        [[ "$rel_ver" == "__VERSION__" ]] && rel_ver="v9.1.0"
-        [[ "$rel_ver" != v* ]] && rel_ver="v${rel_ver}"
-        local dl_url="https://github.com/torrua/Nginx-L4-Stream-Router-Mask-for-3x-ui/releases/download/${rel_ver}/dnstt-server-linux-${dnstt_arch}.tar.gz"
-        local dl_fallback="https://github.com/torrua/Nginx-L4-Stream-Router-Mask-for-3x-ui/releases/download/v9.1.0/dnstt-server-linux-${dnstt_arch}.tar.gz"
-        if curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 90 --max-filesize 157286400 "$dl_url" -o "$dnstt_tmp/dnstt.tar.gz" 2>/dev/null || \
-           curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 90 --max-filesize 157286400 "$dl_fallback" -o "$dnstt_tmp/dnstt.tar.gz" 2>/dev/null; then
+        if download_manifest_component "dnstt-server" "$dnstt_tmp/dnstt.tar.gz" "$dnstt_arch"; then
             if tar -zxf "$dnstt_tmp/dnstt.tar.gz" -C "$dnstt_tmp" 2>/dev/null; then
                 if [ -f "$dnstt_tmp/dnstt-server" ] && [ ! -L "$dnstt_tmp/dnstt-server" ]; then
                     cp -f -- "$dnstt_tmp/dnstt-server" "${bin_dir}/dnstt-server"
@@ -848,11 +832,9 @@ setup_mieru_service() {
     fi
 
     if [ ! -x "$mita_bin" ]; then
-        local mita_ver="3.41.0"
         local mita_tmp
         mita_tmp="$(mktemp -d "${TMPDIR:-/tmp}/mita.XXXXXX")" || { warn "Не удалось создать временный каталог для mita."; return 1; }
-        local dl_url="https://github.com/enfein/mieru/releases/download/v${mita_ver}/mita_${mita_ver}_linux_${mita_arch}.tar.gz"
-        if curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 90 --max-filesize 157286400 "$dl_url" -o "$mita_tmp/mita.tar.gz" 2>/dev/null; then
+        if download_manifest_component "mita" "$mita_tmp/mita.tar.gz" "$mita_arch"; then
             if tar -zxf "$mita_tmp/mita.tar.gz" -C "$mita_tmp" 2>/dev/null; then
                 if [ -f "$mita_tmp/mita" ] && [ ! -L "$mita_tmp/mita" ]; then
                     cp -f -- "$mita_tmp/mita" "${bin_dir}/mita"

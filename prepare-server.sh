@@ -328,6 +328,26 @@ FALLBACK = {
     },
     'acme.sh': {
         'all': ('https://github.com/acmesh-official/acme.sh/archive/refs/tags/3.1.8.tar.gz', '86aaff8ad8b4fd1c93a3fd376d2f7a90640d904fd84ccb28fdb60bdd72a1a3a7', 2097152, '3.1.8')
+    },
+    'sing-box-masque': {
+        'x86_64': ('https://github.com/SagerNet/sing-box/releases/download/v1.15.0-alpha.13/sing-box-1.15.0-alpha.13-linux-amd64.tar.gz', 'bfc39f643a5ecc1b702c5723ff662e61dde813f12b3af0d0cfce4f629ff74047', 52428800, '1.15.0-alpha.13'),
+        'aarch64': ('https://github.com/SagerNet/sing-box/releases/download/v1.15.0-alpha.13/sing-box-1.15.0-alpha.13-linux-arm64.tar.gz', '6347b1405ec7e1b02fbed77f3b9ae12ba494cc3eb9f47c4adb6877c807a64bf5', 52428800, '1.15.0-alpha.13')
+    },
+    'sing-box-masque-musl': {
+        'x86_64': ('https://github.com/SagerNet/sing-box/releases/download/v1.15.0-alpha.13/sing-box-1.15.0-alpha.13-linux-amd64-musl.tar.gz', '39c0409c4a727309a3d2c4116ca131baa75e1950ab9a095b2cdd0d2074c25219', 52428800, '1.15.0-alpha.13'),
+        'aarch64': ('https://github.com/SagerNet/sing-box/releases/download/v1.15.0-alpha.13/sing-box-1.15.0-alpha.13-linux-arm64-musl.tar.gz', '38508bd270d78bbc1838e459d2f1b3b0cab5d3658592d8f1f4e383c40935d757', 52428800, '1.15.0-alpha.13')
+    },
+    'caddy-naive': {
+        'x86_64': ('https://github.com/torrua/Nginx-L4-Stream-Router-Mask-for-3x-ui/releases/download/v9.7.4/caddy-naive-linux-amd64.tar.gz', '923e3a78c19f769cbeed2ee13bca99800766a9835ed86f06bf3b71be9d5c8f60', 52428800, '9.7.4'),
+        'aarch64': ('https://github.com/torrua/Nginx-L4-Stream-Router-Mask-for-3x-ui/releases/download/v9.7.4/caddy-naive-linux-arm64.tar.gz', 'c1c403e3856290e715e55f1a1583ad083c38fa773b107cf8c605413896a031bd', 52428800, '9.7.4')
+    },
+    'dnstt-server': {
+        'x86_64': ('https://github.com/torrua/Nginx-L4-Stream-Router-Mask-for-3x-ui/releases/download/v9.7.4/dnstt-server-linux-amd64.tar.gz', 'd1dc4c646b91a6cd319c9889153b3aca12fb18827c772953224dc4e48589a6c9', 26214400, '9.7.4'),
+        'aarch64': ('https://github.com/torrua/Nginx-L4-Stream-Router-Mask-for-3x-ui/releases/download/v9.7.4/dnstt-server-linux-arm64.tar.gz', 'b09cb32361691fef2429a1e68722556a0f53aa1f7a55e94bf1e22baa262060e3', 26214400, '9.7.4')
+    },
+    'mita': {
+        'x86_64': ('https://github.com/enfein/mieru/releases/download/v3.41.0/mita_3.41.0_linux_amd64.tar.gz', 'a6bc657c41135d576bb1d07cdfdcdf806c4185ee0256a0cff12c30adc384b2d5', 26214400, '3.41.0'),
+        'aarch64': ('https://github.com/enfein/mieru/releases/download/v3.41.0/mita_3.41.0_linux_arm64.tar.gz', '3bf1de725a6375a39fe63295cbda96a82d34312deb057658012fab1fa2639300', 26214400, '3.41.0')
     }
 }
 

@@ -591,6 +591,26 @@ FALLBACK = {
     },
     'acme.sh': {
         'all': ('https://github.com/acmesh-official/acme.sh/archive/refs/tags/3.1.8.tar.gz', '86aaff8ad8b4fd1c93a3fd376d2f7a90640d904fd84ccb28fdb60bdd72a1a3a7', 2097152, '3.1.8')
+    },
+    'sing-box-masque': {
+        'x86_64': ('https://github.com/SagerNet/sing-box/releases/download/v1.15.0-alpha.13/sing-box-1.15.0-alpha.13-linux-amd64.tar.gz', 'bfc39f643a5ecc1b702c5723ff662e61dde813f12b3af0d0cfce4f629ff74047', 52428800, '1.15.0-alpha.13'),
+        'aarch64': ('https://github.com/SagerNet/sing-box/releases/download/v1.15.0-alpha.13/sing-box-1.15.0-alpha.13-linux-arm64.tar.gz', '6347b1405ec7e1b02fbed77f3b9ae12ba494cc3eb9f47c4adb6877c807a64bf5', 52428800, '1.15.0-alpha.13')
+    },
+    'sing-box-masque-musl': {
+        'x86_64': ('https://github.com/SagerNet/sing-box/releases/download/v1.15.0-alpha.13/sing-box-1.15.0-alpha.13-linux-amd64-musl.tar.gz', '39c0409c4a727309a3d2c4116ca131baa75e1950ab9a095b2cdd0d2074c25219', 52428800, '1.15.0-alpha.13'),
+        'aarch64': ('https://github.com/SagerNet/sing-box/releases/download/v1.15.0-alpha.13/sing-box-1.15.0-alpha.13-linux-arm64-musl.tar.gz', '38508bd270d78bbc1838e459d2f1b3b0cab5d3658592d8f1f4e383c40935d757', 52428800, '1.15.0-alpha.13')
+    },
+    'caddy-naive': {
+        'x86_64': ('https://github.com/torrua/Nginx-L4-Stream-Router-Mask-for-3x-ui/releases/download/v9.7.4/caddy-naive-linux-amd64.tar.gz', '923e3a78c19f769cbeed2ee13bca99800766a9835ed86f06bf3b71be9d5c8f60', 52428800, '9.7.4'),
+        'aarch64': ('https://github.com/torrua/Nginx-L4-Stream-Router-Mask-for-3x-ui/releases/download/v9.7.4/caddy-naive-linux-arm64.tar.gz', 'c1c403e3856290e715e55f1a1583ad083c38fa773b107cf8c605413896a031bd', 52428800, '9.7.4')
+    },
+    'dnstt-server': {
+        'x86_64': ('https://github.com/torrua/Nginx-L4-Stream-Router-Mask-for-3x-ui/releases/download/v9.7.4/dnstt-server-linux-amd64.tar.gz', 'd1dc4c646b91a6cd319c9889153b3aca12fb18827c772953224dc4e48589a6c9', 26214400, '9.7.4'),
+        'aarch64': ('https://github.com/torrua/Nginx-L4-Stream-Router-Mask-for-3x-ui/releases/download/v9.7.4/dnstt-server-linux-arm64.tar.gz', 'b09cb32361691fef2429a1e68722556a0f53aa1f7a55e94bf1e22baa262060e3', 26214400, '9.7.4')
+    },
+    'mita': {
+        'x86_64': ('https://github.com/enfein/mieru/releases/download/v3.41.0/mita_3.41.0_linux_amd64.tar.gz', 'a6bc657c41135d576bb1d07cdfdcdf806c4185ee0256a0cff12c30adc384b2d5', 26214400, '3.41.0'),
+        'aarch64': ('https://github.com/enfein/mieru/releases/download/v3.41.0/mita_3.41.0_linux_arm64.tar.gz', '3bf1de725a6375a39fe63295cbda96a82d34312deb057658012fab1fa2639300', 26214400, '3.41.0')
     }
 }
 
@@ -14013,17 +14033,13 @@ setup_masque_service() {
     if [ ! -x "${bin_dir}/sing-box" ]; then
         local sb_tmp
         sb_tmp="$(mktemp -d "${TMPDIR:-/tmp}/sing-box.XXXXXX")" || { warn "Не удалось создать временный каталог для sing-box."; return 1; }
-        local sb_urls=()
+        local sb_comps=("sing-box-masque")
         if is_openrc || [ "${ID:-}" = "alpine" ]; then
-            sb_urls+=(
-                "https://github.com/SagerNet/sing-box/releases/download/v${sb_ver}/sing-box-${sb_ver}-linux-${sb_arch}-musl.tar.gz"
-            )
+            sb_comps=("sing-box-masque-musl" "sing-box-masque")
         fi
-        sb_urls+=(
-            "https://github.com/SagerNet/sing-box/releases/download/v${sb_ver}/sing-box-${sb_ver}-linux-${sb_arch}.tar.gz"
-        )
-        for u in "${sb_urls[@]}"; do
-            if curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 90 --max-filesize 157286400 "$u" -o "$sb_tmp/sb.tar.gz" 2>/dev/null; then
+        local _sb_comp
+        for _sb_comp in "${sb_comps[@]}"; do
+            if download_manifest_component "$_sb_comp" "$sb_tmp/sb.tar.gz" "$sb_arch"; then
                 if tar -zxf "$sb_tmp/sb.tar.gz" -C "$sb_tmp" --strip-components=1 2>/dev/null; then
                     if [ -f "$sb_tmp/sing-box" ] && [ ! -L "$sb_tmp/sing-box" ]; then
                         cp -f -- "$sb_tmp/sing-box" "${bin_dir}/sing-box"
@@ -14386,13 +14402,7 @@ setup_naive_service() {
     if [ ! -x "$caddy_bin" ]; then
         local caddy_tmp
         caddy_tmp="$(mktemp -d "${TMPDIR:-/tmp}/caddy_naive.XXXXXX")" || { warn "Не удалось создать временный каталог для caddy-naive."; return 1; }
-        local rel_ver="${SCRIPT_VERSION:-v9.1.0}"
-        [[ "$rel_ver" == "v9.7.4" ]] && rel_ver="v9.1.0"
-        [[ "$rel_ver" != v* ]] && rel_ver="v${rel_ver}"
-        local dl_url="https://github.com/torrua/Nginx-L4-Stream-Router-Mask-for-3x-ui/releases/download/${rel_ver}/caddy-naive-linux-${caddy_arch}.tar.gz"
-        local dl_fallback="https://github.com/torrua/Nginx-L4-Stream-Router-Mask-for-3x-ui/releases/download/v9.1.0/caddy-naive-linux-${caddy_arch}.tar.gz"
-        if curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 90 --max-filesize 157286400 "$dl_url" -o "$caddy_tmp/caddy.tar.gz" 2>/dev/null || \
-           curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 90 --max-filesize 157286400 "$dl_fallback" -o "$caddy_tmp/caddy.tar.gz" 2>/dev/null; then
+        if download_manifest_component "caddy-naive" "$caddy_tmp/caddy.tar.gz" "$caddy_arch"; then
             if tar -zxf "$caddy_tmp/caddy.tar.gz" -C "$caddy_tmp" 2>/dev/null; then
                 if [ -f "$caddy_tmp/caddy-naive" ] && [ ! -L "$caddy_tmp/caddy-naive" ]; then
                     cp -f -- "$caddy_tmp/caddy-naive" "${bin_dir}/caddy-naive"
@@ -14555,13 +14565,7 @@ setup_dnstt_service() {
     if [ ! -x "$dnstt_bin" ]; then
         local dnstt_tmp
         dnstt_tmp="$(mktemp -d "${TMPDIR:-/tmp}/dnstt.XXXXXX")" || { warn "Не удалось создать временный каталог для dnstt."; return 1; }
-        local rel_ver="${SCRIPT_VERSION:-v9.1.0}"
-        [[ "$rel_ver" == "v9.7.4" ]] && rel_ver="v9.1.0"
-        [[ "$rel_ver" != v* ]] && rel_ver="v${rel_ver}"
-        local dl_url="https://github.com/torrua/Nginx-L4-Stream-Router-Mask-for-3x-ui/releases/download/${rel_ver}/dnstt-server-linux-${dnstt_arch}.tar.gz"
-        local dl_fallback="https://github.com/torrua/Nginx-L4-Stream-Router-Mask-for-3x-ui/releases/download/v9.1.0/dnstt-server-linux-${dnstt_arch}.tar.gz"
-        if curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 90 --max-filesize 157286400 "$dl_url" -o "$dnstt_tmp/dnstt.tar.gz" 2>/dev/null || \
-           curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 90 --max-filesize 157286400 "$dl_fallback" -o "$dnstt_tmp/dnstt.tar.gz" 2>/dev/null; then
+        if download_manifest_component "dnstt-server" "$dnstt_tmp/dnstt.tar.gz" "$dnstt_arch"; then
             if tar -zxf "$dnstt_tmp/dnstt.tar.gz" -C "$dnstt_tmp" 2>/dev/null; then
                 if [ -f "$dnstt_tmp/dnstt-server" ] && [ ! -L "$dnstt_tmp/dnstt-server" ]; then
                     cp -f -- "$dnstt_tmp/dnstt-server" "${bin_dir}/dnstt-server"
@@ -14856,11 +14860,9 @@ setup_mieru_service() {
     fi
 
     if [ ! -x "$mita_bin" ]; then
-        local mita_ver="3.41.0"
         local mita_tmp
         mita_tmp="$(mktemp -d "${TMPDIR:-/tmp}/mita.XXXXXX")" || { warn "Не удалось создать временный каталог для mita."; return 1; }
-        local dl_url="https://github.com/enfein/mieru/releases/download/v${mita_ver}/mita_${mita_ver}_linux_${mita_arch}.tar.gz"
-        if curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 90 --max-filesize 157286400 "$dl_url" -o "$mita_tmp/mita.tar.gz" 2>/dev/null; then
+        if download_manifest_component "mita" "$mita_tmp/mita.tar.gz" "$mita_arch"; then
             if tar -zxf "$mita_tmp/mita.tar.gz" -C "$mita_tmp" 2>/dev/null; then
                 if [ -f "$mita_tmp/mita" ] && [ ! -L "$mita_tmp/mita" ]; then
                     cp -f -- "$mita_tmp/mita" "${bin_dir}/mita"

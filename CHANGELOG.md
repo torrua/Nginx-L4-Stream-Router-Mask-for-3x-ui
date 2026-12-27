@@ -7,6 +7,45 @@
 
 ---
 
+## [9.8.0] - 2026-12-27
+
+### Добавлено
+- **Продакшн-доработка `prepare-server.sh`:**
+  - Сохранение состояния выполнения (`--state-file`, по умолчанию `/var/lib/vpn-stack/prepare-server.state`), возобновление с незавершённого шага (`--resume`) и сброс состояния (`--reset-state`).
+  - Полный набор CLI-флагов для автоматизации и неинтерактивного запуска (`--non-interactive`, `--yes`, `--dry-run`, `--ssh-port`, `--ssh-key`, `--disable-password-auth`, `--ufw-ports`, `--block-ping`, `--enable-zapret`, `--install-3xui`, `--3xui-version` и др.).
+  - Атомарный харденинг SSH с валидацией ключей, сохранением текущего SSH-порта и автоматическим откатом (rollback) при ошибке до включения UFW.
+  - Покрытие unit-тестами (`tests/test_prepare_server.py`).
+- **Протоколы и обфускация:**
+  - Маскировка Hysteria 2 (masquerade) перенесена на выделенную локальную HTTP-заглушку `http://127.0.0.1:8088` без ACME-обработчика (`src/nginx/config.sh`, `src/panel/reconcile.py`, `src/installer/report-web.sh`).
+  - Добавлены расширенные заголовки паддинга xHTTP (`xPaddingPlacement: header`, `xPaddingHeader: X-Amz-Meta-Trace`, `xPaddingMethod: tokenish`) и поддержка опциональной обфускации Hysteria 2 (`HYSTERIA2_OBFS_PASSWORD`, режим `salamander`).
+  - В `src/xray/reality_scanner.py` добавлен фильтр максимального размера leaf-сертификата (`MAX_LEAF_CERT_BYTES = 7500`) и резервный список нейтральных B2B/видеоконференц-доменов (`B2B_FALLBACK_CANDIDATES`).
+  - Добавлен валидатор параметров AmneziaWG 3.1 (`tests/test_awg_validator.py`) и ограничение параллельности DKMS-сборки (`-j1`) на VPS с малым объёмом RAM.
+- **Сетевой и системный харденинг:**
+  - Отключение MPTCP (`net.mptcp.enabled = 0`) и блокировка неиспользуемого модуля ядра `sctp` (`/etc/modprobe.d/disable-sctp.conf`).
+- **E2E-тестирование в CI:**
+  - Добавлен workflow `.github/workflows/e2e-docker.yml` и набор Docker systemd E2E-тестов (`tests/e2e/` для Debian и Ubuntu с `verify_modes.py` и `verify_state.py`).
+
+### Безопасность
+- **Комплексный аудит и устранение уязвимостей (многоэтапный харденинг):**
+  - Загрузка конфигурации/env и защита от инъекции кода при работе от root; блокировка CWD/sibling/`sys.path` LPE.
+  - Замена предсказуемых `/tmp` путей на безопасные `mktemp -d` / `mktemp` без fallback на предсказуемые имена; проверка кодов возврата `tar`; удаление неподтверждённого зеркала `ghfast.top`.
+  - Закреплены SHA-256 хеши для `sing-box-masque`, `caddy-naive`, `dnstt-server` и `mita` (`components-manifest.json`, `src/common/download.sh`).
+  - Начальные учётные данные 3X-UI передаются через переменные окружения `XUI_NONINTERACTIVE` / `XUI_USERNAME` / `XUI_PASSWORD` / `XUI_PANEL_PORT` / `XUI_WEB_BASE_PATH` вместо stdin-подсказки; ужесточены права на временный файл `install.sh` и установлен владелец `root` для статического webroot.
+  - Отключено по умолчанию встраивание общих учётных данных Mieru в `subClashTemplate` (защита от утечки между подписчиками; для single-user включается явно через `MIERU_SHARE_IN_CLASH=1`).
+  - Ужесточён SSO-мост `/__diag_auth` и локации `diag` в Nginx (`limit_except GET HEAD`, `proxy_method GET`, обработка HTTP `306`).
+  - Усилены проверки и права доступа для AdGuard Home, бэкапов, checkpoint, `lock.sh`, `node-token`, `awg0` hooks, `mieru-mgr`/`mita`, `server.key`, `reality_scanner`, `autoupdate`, `mtr-backend.py`, `log-export.sh` и `uninstall.sh`.
+  - Применены 8 дополнительных фиксов харденинга по итогам ревью аудита.
+
+### Исправлено и улучшено
+- В `src/system/optimize.sh` сохранены `getty@tty1`, заголовки ядра DKMS и `g++`, сужена очистка `authorized_keys` в cloud-init.
+- Улучшена совместимость с Alpine Linux / OpenRC и удалён неподтверждённый fallback для `dnstt`.
+- Устранены гонки и ошибки детекции Docker в AWG, добавлены таймауты команд и атомарная запись `clientsTable`.
+- Дедуплицирована нормализация строковых списков, ужесточены проверки `configure.sh` и CI bash lint.
+- Исправлены 4 падающих теста в CI (`settimeout`, `check_safety` skip, права Mieru `640`, `dnstt` warn/bundle).
+- В `docs/BACKLOG.md` добавлена задача `TASK-10` (миграция на чистый `xray-core`).
+
+---
+
 ## [9.7.4] - 2026-11-13
 
 ### Добавлено и улучшено (Синхронизация с Upstream v3.8)

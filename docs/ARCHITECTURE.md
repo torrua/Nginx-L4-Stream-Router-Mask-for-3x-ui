@@ -4,7 +4,7 @@
 
 ---
 
-# 🛡️ Техническая архитектура: Hardened VPS & Nginx L4 Stream Router для 3X-UI (v9.7.4)
+# 🛡️ Техническая архитектура: Hardened VPS & Nginx L4 Stream Router для 3X-UI (v9.8.0)
 
 > **Полное техническое руководство для системных администраторов и инженеров:**  
 > Архитектура L4/L7 маршрутизации, защита от зацикливания пакетов (Anti-Loop 9443), универсальный префлайт-инспектор конфликтов портов, отказоустойчивость через сокеты в оперативной памяти, адаптивный HTTP/2 Nginx, тюнинг буферов xHTTP, DNS-подсистема AdGuard Home, безопасность и динамическая адресация AmneziaWG, ручная настройка инбаундов 3X-UI, правила файрвола UFW, диагностика, бэкапы и эталонные JSON-конфигурации.
@@ -90,6 +90,7 @@ net.netfilter.nf_conntrack_tcp_timeout_time_wait = 30
 * Перенос порта демона SSH со стандартного 22 на нестандартный порт (по умолчанию в диапазоне `22–65535`, рекомендуется `1984`).
 * Генерация или добавление криптостойких ключей Ed25519 (`ssh-keygen -t ed25519`).
 * Возможность полного отключения аутентификации по паролю (`PasswordAuthentication no`) после добавления публичного ключа.
+* **Атомарный откат (Rollback) и возобновление (`prepare-server.sh` v9.8.0+):** перед включением UFW изменения SSH применяются атомарно с проверкой и автоматическим откатом при ошибке; поддержаны флаги `--resume`, `--dry-run`, `--non-interactive`, `--reset-state`, `--state-file` (state по умолчанию в `/var/lib/vpn-stack/prepare-server.state`), а также отключение MPTCP (`net.mptcp.enabled = 0`) и блокировка неиспользуемого модуля ядра `sctp` (`/etc/modprobe.d/disable-sctp.conf`).
 
 ### 1.3. Базовый файрвол (UFW)
 * Политика по умолчанию: `ufw default deny incoming` и `ufw default allow outgoing`.
@@ -510,7 +511,7 @@ sudo ufw deny 9443/tcp comment 'Block Direct Anti-Loop Port'
 
 #### D. Инбаунд `<Префикс> (Hysteria 2)` (UDP 443)
 * **Основное:** Порт: `443` | Listen IP: `0.0.0.0` | Протокол: `hysteria` (v2)
-* **Поток:** Masquerade: тип `proxy` -> URL: `http://127.0.0.1:80`
+* **Поток:** Masquerade: тип `proxy` -> URL: `http://127.0.0.1:8088` *(выделенная локальная HTTP-заглушка без ACME-обработчика)*
 * **Безопасность:** `TLS` | SNI: `yourdomain.online` | ALPN: `h3`
 * **Пути к сертификатам:**
   * Публичный ключ: `/etc/letsencrypt/live/yourdomain.online/fullchain.pem`
@@ -1028,7 +1029,7 @@ sudo ./maintain.sh --rollback
     "ignoreClientBandwidth": false,
     "masquerade": {
       "type": "proxy",
-      "url": "http://127.0.0.1:80"
+      "url": "http://127.0.0.1:8088"
     }
   },
   "streamSettings": {

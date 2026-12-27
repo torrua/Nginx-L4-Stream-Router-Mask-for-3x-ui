@@ -34,8 +34,11 @@ EOF
     mkdir -p /etc/nginx/stream.d
     mkdir -p /etc/nginx/conf.d
 
-    chown -R "$NGINX_USER:$NGINX_USER" "$WEBROOT" /var/cache/nginx /var/www/mirror /var/www/proxy_temp
-    chmod 755 "$WEBROOT" /var/cache/nginx /var/www/mirror /var/www/proxy_temp
+    chown -R "root:$NGINX_USER" "$WEBROOT"
+    find "$WEBROOT" -type d -exec chmod 755 {} + 2>/dev/null || chmod 755 "$WEBROOT"
+    find "$WEBROOT" -type f -exec chmod 644 {} + 2>/dev/null || true
+    chown -R "$NGINX_USER:$NGINX_USER" /var/cache/nginx /var/www/mirror /var/www/proxy_temp
+    chmod 755 /var/cache/nginx /var/www/mirror /var/www/proxy_temp
 
     # Стартовый HTTP-сервер для валидации домена (создается только если Шаг 4 выполняется)
     if [ "$SSL_ENGINE_CHOICE" = "1" ] && [ "${RESUME_STEP:-1}" -le 4 ]; then
@@ -53,7 +56,7 @@ EOF
               /etc/nginx/conf.d/00-acme.conf \
               /etc/nginx/http.d/00-acme.conf 2>/dev/null || true
         mkdir -p /etc/nginx/sites-enabled /etc/nginx/conf.d /etc/nginx/http.d /etc/nginx/modules-enabled "$WEBROOT/.well-known/acme-challenge" 2>/dev/null || true
-        chown -R "$NGINX_USER:$NGINX_USER" "$WEBROOT" 2>/dev/null || true
+        chown -R "root:$NGINX_USER" "$WEBROOT" 2>/dev/null || true
 
         # Удаляем директивы listen [::]: из существующих файлов conf.d и http.d
         sed -i '/\[::\]/d' /etc/nginx/conf.d/*.conf /etc/nginx/http.d/*.conf 2>/dev/null || true

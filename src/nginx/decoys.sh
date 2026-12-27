@@ -753,5 +753,6 @@ User-agent: *
 Disallow: /
 EOF_ROBOTS
 
-    chown -R "$NGINX_USER:$NGINX_USER" "$WEBROOT"
-    chmod -R 755 "$WEBROOT"
+    chown -R "root:$NGINX_USER" "$WEBROOT"
+    find "$WEBROOT" -type d -exec chmod 755 {} + 2>/dev/null || true
+    find "$WEBROOT" -type f -exec chmod 644 {} + 2>/dev/null || true

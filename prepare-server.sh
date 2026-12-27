@@ -876,8 +876,9 @@ unlock_cloud_init_root() {
     chmod 600 /root/.ssh/authorized_keys
 
     # Снятие блокирующего префикса cloud-init (command="echo Please login as...")
-    if grep -qE 'command=".*Please login as' /root/.ssh/authorized_keys 2>/dev/null; then
-        sed -i -E 's/^.*command=.*Please login as.*(ssh-rsa|ssh-ed25519|ecdsa-sha2-[a-z0-9]+|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-[a-z0-9]+@openssh\.com|ssh-dss)/\1/' /root/.ssh/authorized_keys 2>/dev/null || true
+    # Аккуратно удаляем только опции до самой строки ключа, не затрагивая ключи без cloud-init префикса.
+    if grep -qE 'command="[^"]*Please login as' /root/.ssh/authorized_keys 2>/dev/null; then
+        sed -i -E '/command="[^"]*Please login as/s/^.*command="[^"]*Please login as[^"]*"[[:space:],]*((no-port-forwarding|no-agent-forwarding|no-X11-forwarding|no-pty|from="[^"]*")[,[:space:]]*)*//' /root/.ssh/authorized_keys 2>/dev/null || true
         echo "  ✔ Снята cloud-init блокировка прямого входа root в authorized_keys."
     fi
 
@@ -890,7 +891,11 @@ unlock_cloud_init_root() {
 
     # Опциональное добавление ключа из переменной окружения
     if [ -n "${SSH_PUBLIC_KEY:-}" ]; then
-        add_authorized_key "${SSH_PUBLIC_KEY}" "root"
+        if command -v add_authorized_key >/dev/null 2>&1; then
+            add_authorized_key "${SSH_PUBLIC_KEY}" "root"
+        elif [[ "${SSH_PUBLIC_KEY}" =~ ^(ssh-rsa|ssh-ed25519|ecdsa-sha2-[a-z0-9-]+|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-[a-z0-9-]+@openssh\.com)[[:space:]]+[A-Za-z0-9+/=]+ ]]; then
+            grep -qxF "${SSH_PUBLIC_KEY}" /root/.ssh/authorized_keys 2>/dev/null || printf '%s\n' "${SSH_PUBLIC_KEY}" >> /root/.ssh/authorized_keys
+        fi
     fi
 
     # Отключение повторной блокировки в cloud-init
@@ -923,8 +928,8 @@ optimize_vps_storage() {
         sysstat-collect.timer
         sysstat-rotate.timer
         sysstat-summary.timer
-        getty@tty1
     )
+    # getty@tty1 намеренно НЕ маскируется: требуется для аварийного входа через VNC/IPMI/KVM консоль.
     for svc in "${useless_services[@]}"; do
         if systemctl is-active --quiet "$svc" 2>/dev/null; then
             systemctl stop "$svc" 2>/dev/null || true
@@ -962,12 +967,14 @@ optimize_vps_storage() {
         ubuntu-kernel-accessories
         fwupd
         linux-perf
-        g++
         adwaita-icon-theme
         glycin-loaders
         python-babel-localedata
         python3-babel
     )
+    if [ "${OPTIMIZE_AGGRESSIVE:-0}" = "1" ]; then
+        packages_to_purge+=(g++)
+    fi
     local installed_purge=()
     for pkg in "${packages_to_purge[@]}"; do
         if dpkg -l | grep -qE "^ii\s+${pkg}\b" 2>/dev/null; then
@@ -979,9 +986,9 @@ optimize_vps_storage() {
         apt-get purge -y "${installed_purge[@]}" 2>/dev/null || true
     fi
 
-    # 4. Удаление неиспользуемых заголовочных файлов ядра
-    if dpkg -l | grep -qE 'linux-headers' 2>/dev/null; then
-        echo "  - Очистка неиспользуемых linux-headers..."
+    # 4. Удаление неиспользуемых заголовочных файлов ядра (только в агрессивном режиме, чтобы не сломать DKMS/AmneziaWG)
+    if [ "${OPTIMIZE_AGGRESSIVE:-0}" = "1" ] && dpkg -l | grep -qE 'linux-headers' 2>/dev/null; then
+        echo "  - Очистка неиспользуемых linux-headers (OPTIMIZE_AGGRESSIVE=1)..."
         dpkg --list | grep -E 'linux-headers' | awk '{print $2}' | xargs -r apt-get purge -y 2>/dev/null || true
     fi
 
@@ -1952,17 +1959,19 @@ if prompt_yes_no "Установить 3x-ui (потребуется интер�
     fi
 
     echo "Запуск установки 3x-ui..."
-    curl -Ls https://raw.githubusercontent.com/mhsanaei/3x-ui/master/install.sh -o /tmp/3x-ui-install.sh
-
-    if [[ -n "$XUI_VERSION" ]]; then
-        echo "Установка версии $XUI_VERSION..."
-        bash /tmp/3x-ui-install.sh "$XUI_VERSION"
+    xui_inst="$(mktemp "${TMPDIR:-/tmp}/3x-ui-install.XXXXXX.sh")" || { echo "Ошибка: не удалось создать временный файл для install.sh." >&2; exit 1; }
+    if curl -fsSL --proto '=https' --tlsv1.2 --max-time 60 https://raw.githubusercontent.com/mhsanaei/3x-ui/master/install.sh -o "$xui_inst"; then
+        if [[ -n "$XUI_VERSION" ]]; then
+            echo "Установка версии $XUI_VERSION..."
+            bash "$xui_inst" "$XUI_VERSION"
+        else
+            echo "Установка версии latest..."
+            bash "$xui_inst"
+        fi
     else
-        echo "Установка версии latest..."
-        bash /tmp/3x-ui-install.sh
+        echo "Ошибка: не удалось скачать install.sh для 3x-ui." >&2
     fi
-
-    rm -f /tmp/3x-ui-install.sh
+    rm -f -- "$xui_inst"
 fi
 
 #####################################

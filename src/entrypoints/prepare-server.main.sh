@@ -730,17 +730,19 @@ if prompt_yes_no "Установить 3x-ui (потребуется интер�
     fi
 
     echo "Запуск установки 3x-ui..."
-    curl -Ls https://raw.githubusercontent.com/mhsanaei/3x-ui/master/install.sh -o /tmp/3x-ui-install.sh
-
-    if [[ -n "$XUI_VERSION" ]]; then
-        echo "Установка версии $XUI_VERSION..."
-        bash /tmp/3x-ui-install.sh "$XUI_VERSION"
+    xui_inst="$(mktemp "${TMPDIR:-/tmp}/3x-ui-install.XXXXXX.sh")" || { echo "Ошибка: не удалось создать временный файл для install.sh." >&2; exit 1; }
+    if curl -fsSL --proto '=https' --tlsv1.2 --max-time 60 https://raw.githubusercontent.com/mhsanaei/3x-ui/master/install.sh -o "$xui_inst"; then
+        if [[ -n "$XUI_VERSION" ]]; then
+            echo "Установка версии $XUI_VERSION..."
+            bash "$xui_inst" "$XUI_VERSION"
+        else
+            echo "Установка версии latest..."
+            bash "$xui_inst"
+        fi
     else
-        echo "Установка версии latest..."
-        bash /tmp/3x-ui-install.sh
+        echo "Ошибка: не удалось скачать install.sh для 3x-ui." >&2
     fi
-
-    rm -f /tmp/3x-ui-install.sh
+    rm -f -- "$xui_inst"
 fi
 
 #####################################

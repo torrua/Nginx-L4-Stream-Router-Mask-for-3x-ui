@@ -1,0 +1,57 @@
+name: E2E Docker (Manual & Auto Modes)
+
+on:
+  workflow_dispatch:
+    inputs:
+      real_install:
+        description: 'Run full real installation smoke test (nginx/systemd/uninstall)'
+        required: false
+        type: boolean
+        default: false
+  schedule:
+    - cron: '0 3 * * *'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e-systemd:
+    name: E2E systemd (Ubuntu 24.04 & Debian 12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Start systemd target containers
+        run: |
+          docker compose -f tests/e2e/docker-compose.yml up -d --build target-ubuntu target-debian
+          sleep 3
+          docker ps
+
+      - name: Run manual (PTY) and auto mode E2E tests
+        env:
+          E2E_REAL_INSTALL: ${{ inputs.real_install && '1' || '0' }}
+        run: |
+          docker compose -f tests/e2e/docker-compose.yml --profile run run --build --rm runner
+
+      - name: Collect container diagnostics on failure
+        if: failure()
+        run: |
+          mkdir -p e2e-logs
+          for c in e2e-target-ubuntu e2e-target-debian; do
+            docker exec "$c" bash -c "ps -ef; ss -tulpn || true; journalctl -n 100 --no-pager || true" > "e2e-logs/${c}.log" 2>&1 || true
+          done
+
+      - name: Upload E2E logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-docker-logs
+          path: e2e-logs/
+
+      - name: Tear down E2E containers
+        if: always()
+        run: |
+          docker compose -f tests/e2e/docker-compose.yml --profile run down -v || true

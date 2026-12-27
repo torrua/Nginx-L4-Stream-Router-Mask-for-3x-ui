@@ -4554,6 +4554,7 @@ EOF_HELP
     export DNSTT_DOMAIN
     export DNSTT_PUBKEY
     export HYSTERIA2_OBFS_PASSWORD
+    export MIERU_SHARE_IN_CLASH
     export ENABLE_TUIC
     export TUIC_PORT
     export TUIC_CERT_PATH
@@ -5663,7 +5664,13 @@ if enable_mieru and (not mieru_user or not mieru_pass or not mieru_transport):
 if not mieru_transport:
     mieru_transport = "BOTH"
 
-if enable_mieru and mieru_user and mieru_pass:
+mieru_share_in_clash = os.environ.get("MIERU_SHARE_IN_CLASH", "0").strip().lower() in ("1", "y", "true")
+
+if enable_mieru and mieru_user and mieru_pass and not mieru_share_in_clash:
+    print("  [БЕЗОПАСНОСТЬ] Пропуск встраивания Mieru в общий subClashTemplate (защита от утечки пароля между подписчиками). Для single-user задайте MIERU_SHARE_IN_CLASH=1.")
+
+if enable_mieru and mieru_user and mieru_pass and mieru_share_in_clash:
+    print("  [ВНИМАНИЕ] MIERU_SHARE_IN_CLASH=1: учётные данные Mieru встраиваются в общий subClashTemplate (только для single-user).")
     server_title = (sub_title or domain or "VPN").strip()
     mieru_node_name = f"{server_title} — Mieru"
     if mieru_port_mode == "range" or "-" in mieru_port:

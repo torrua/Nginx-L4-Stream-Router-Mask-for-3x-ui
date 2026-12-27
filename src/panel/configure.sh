@@ -520,6 +520,7 @@ EOF_HELP
     export DNSTT_DOMAIN
     export DNSTT_PUBKEY
     export HYSTERIA2_OBFS_PASSWORD
+    export MIERU_SHARE_IN_CLASH
     export ENABLE_TUIC
     export TUIC_PORT
     export TUIC_CERT_PATH

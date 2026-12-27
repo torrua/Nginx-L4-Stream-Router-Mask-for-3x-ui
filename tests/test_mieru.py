@@ -707,6 +707,7 @@ rules:
                 "FORCE_SUB": "0",
                 "PRIMARY_DOMAIN": "vpn.example.com",
                 "ENABLE_MIERU": "1",
+                "MIERU_SHARE_IN_CLASH": "1",
                 "MIERU_PORT": "8450-8455",
                 "MIERU_PORT_MODE": "range",
                 "MIERU_TRANSPORT": "UDP",
@@ -747,6 +748,69 @@ rules:
             self.assertEqual(len(bindings), 1)
             self.assertEqual(bindings[0].get("protocol"), "UDP")
             self.assertEqual(bindings[0].get("portRange"), "8450-8455")
+
+    def test_mieru_clash_injection_disabled_by_default(self):
+        """Verify subClashTemplate does NOT embed shared Mieru creds unless MIERU_SHARE_IN_CLASH=1."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_file = os.path.join(tmpdir, "x-ui.db")
+            client_file = os.path.join(tmpdir, "mieru-client.json")
+            conn = sqlite3.connect(db_file)
+            conn.execute("CREATE TABLE settings (id INTEGER PRIMARY KEY, key TEXT, value TEXT)")
+            conn.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, password TEXT)")
+            conn.execute("INSERT INTO users VALUES (1, 'admin', 'admin')")
+            conn.execute("CREATE TABLE inbounds (id INTEGER PRIMARY KEY, user_id INTEGER, up INTEGER, down INTEGER, total INTEGER, remark TEXT, enable INTEGER, expiry_time INTEGER, listen TEXT, port INTEGER, protocol TEXT, settings TEXT, stream_settings TEXT, tag TEXT, sniffing TEXT, client_stats TEXT)")
+            initial_tpl = """port: 7890
+mode: rule
+proxies:
+  - name: "Existing VLESS"
+    type: vless
+    server: 198.51.100.1
+    port: 443
+proxy-groups:
+  - name: "PROXIES"
+    type: select
+    proxies:
+      - "Existing VLESS"
+rules:
+  - MATCH,PROXIES
+"""
+            conn.execute("INSERT INTO settings (key, value) VALUES ('subClashTemplate', ?)", (initial_tpl,))
+            conn.commit()
+            conn.close()
+
+            env = {
+                **os.environ,
+                "DB_PATH": db_file,
+                "DRY_RUN": "0",
+                "FORCE_SUB": "0",
+                "PRIMARY_DOMAIN": "vpn.example.com",
+                "ENABLE_MIERU": "1",
+                "MIERU_PORT": "8450",
+                "MIERU_PORT_MODE": "single",
+                "MIERU_TRANSPORT": "TCP",
+                "MIERU_USER": "private_alice",
+                "MIERU_PASS": "private_secret",
+            }
+            env.pop("MIERU_SHARE_IN_CLASH", None)
+            conf_text = Path("configure-panel.sh").read_text(encoding="utf-8")
+            marker = "\"$PYTHON_CMD\" - << 'EOF_PYTHON_CONFIG'"
+            py_start = conf_text.find(marker)
+            self.assertNotEqual(py_start, -1)
+            py_code = conf_text[py_start + len(marker) + 1:]
+            py_end = py_code.find("EOF_PYTHON_CONFIG")
+            self.assertNotEqual(py_end, -1)
+            full_code = py_code[:py_end].replace('"/root/mieru-client.json"', json.dumps(client_file.replace(os.sep, "/")))
+            py_script = os.path.join(tmpdir, "run_reconcile.py")
+            Path(py_script).write_text(full_code, encoding="utf-8")
+            res = subprocess.run([sys.executable, py_script], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
+            self.assertEqual(res.returncode, 0, f"Stderr: {res.stderr}\nStdout: {res.stdout}")
+            self.assertIn("MIERU_SHARE_IN_CLASH=1", res.stdout)
+
+            conn = sqlite3.connect(db_file)
+            tpl = conn.execute("SELECT value FROM settings WHERE key = 'subClashTemplate'").fetchone()[0]
+            conn.close()
+            self.assertNotIn("type: mieru", tpl)
+            self.assertNotIn("private_secret", tpl)
 
     def test_check_required_port_range_detects_missing_intermediate_port(self):
         """check_required_port fails when boundary ports listen but intermediate port is missing."""

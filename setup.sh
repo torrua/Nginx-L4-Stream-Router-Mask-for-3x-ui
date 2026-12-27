@@ -1726,8 +1726,10 @@ fi
 log()  { echo -e "[$(date '+%Y-%m-%d %H:%M:%S')] [+] $*"; }
 warn() { echo -e "[$(date '+%Y-%m-%d %H:%M:%S')] [!] $*" >&2; }
 
+umask 077
 BACKUP_DIR="/var/backups/vpn-autoupdate"
 mkdir -p "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR" 2>/dev/null || true
 TS=$(date +%F_%H%M%S)
 
 if [ -d /etc/amnezia/amneziawg ]; then
@@ -3686,8 +3688,10 @@ fi
 log()  { echo -e "[$(date '+%Y-%m-%d %H:%M:%S')] [+] $*"; }
 warn() { echo -e "[$(date '+%Y-%m-%d %H:%M:%S')] [!] $*" >&2; }
 
+umask 077
 BACKUP_DIR="/var/backups/vpn-autoupdate"
 mkdir -p "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR" 2>/dev/null || true
 TS=$(date +%F_%H%M%S)
 
 if [ -d /etc/amnezia/amneziawg ]; then
@@ -11837,13 +11841,15 @@ if __name__ == "__main__":
     import sys
     if len(sys.argv) > 1:
         cmd = sys.argv[1]
-        if cmd == "wg_pubkey" and len(sys.argv) > 2:
-            print(curve25519_pubkey(sys.argv[2]) or "")
+        if cmd == "wg_pubkey":
+            priv = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] != "-" else sys.stdin.read().strip()
+            print(curve25519_pubkey(priv) or "")
         elif cmd == "wg_keypair":
             priv, pub = generate_wg_keypair()
             print(f"{priv} {pub}")
-        elif cmd == "reality_pubkey" and len(sys.argv) > 2:
-            print(curve25519_reality_pubkey(sys.argv[2]) or "")
+        elif cmd == "reality_pubkey":
+            priv = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] != "-" else sys.stdin.read().strip()
+            print(curve25519_reality_pubkey(priv) or "")
         elif cmd == "reality_keypair":
             priv, pub = generate_reality_keypair()
             print(f"{priv} {pub}")
@@ -11856,8 +11862,9 @@ if __name__ == "__main__":
                     pf.write(pub + "\n")
             else:
                 print(f"{priv} {pub}")
-        elif cmd == "dnstt_pubkey" and len(sys.argv) > 2:
-            print(dnstt_pubkey_from_privkey(sys.argv[2]) or "")
+        elif cmd == "dnstt_pubkey":
+            priv = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] != "-" else sys.stdin.read().strip()
+            print(dnstt_pubkey_from_privkey(priv) or "")
 
 def get_server_pubkey():
     for cand_path in [
@@ -13475,13 +13482,15 @@ if __name__ == "__main__":
     import sys
     if len(sys.argv) > 1:
         cmd = sys.argv[1]
-        if cmd == "wg_pubkey" and len(sys.argv) > 2:
-            print(curve25519_pubkey(sys.argv[2]) or "")
+        if cmd == "wg_pubkey":
+            priv = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] != "-" else sys.stdin.read().strip()
+            print(curve25519_pubkey(priv) or "")
         elif cmd == "wg_keypair":
             priv, pub = generate_wg_keypair()
             print(f"{priv} {pub}")
-        elif cmd == "reality_pubkey" and len(sys.argv) > 2:
-            print(curve25519_reality_pubkey(sys.argv[2]) or "")
+        elif cmd == "reality_pubkey":
+            priv = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] != "-" else sys.stdin.read().strip()
+            print(curve25519_reality_pubkey(priv) or "")
         elif cmd == "reality_keypair":
             priv, pub = generate_reality_keypair()
             print(f"{priv} {pub}")
@@ -13494,8 +13503,9 @@ if __name__ == "__main__":
                     pf.write(pub + "\n")
             else:
                 print(f"{priv} {pub}")
-        elif cmd == "dnstt_pubkey" and len(sys.argv) > 2:
-            print(dnstt_pubkey_from_privkey(sys.argv[2]) or "")
+        elif cmd == "dnstt_pubkey":
+            priv = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] != "-" else sys.stdin.read().strip()
+            print(dnstt_pubkey_from_privkey(priv) or "")
 EOF_AWG_CRYPTO
     fi
     chmod 750 "$awg_dir/manage_clients.py"
@@ -13769,13 +13779,15 @@ if __name__ == "__main__":
     import sys
     if len(sys.argv) > 1:
         cmd = sys.argv[1]
-        if cmd == "wg_pubkey" and len(sys.argv) > 2:
-            print(curve25519_pubkey(sys.argv[2]) or "")
+        if cmd == "wg_pubkey":
+            priv = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] != "-" else sys.stdin.read().strip()
+            print(curve25519_pubkey(priv) or "")
         elif cmd == "wg_keypair":
             priv, pub = generate_wg_keypair()
             print(f"{priv} {pub}")
-        elif cmd == "reality_pubkey" and len(sys.argv) > 2:
-            print(curve25519_reality_pubkey(sys.argv[2]) or "")
+        elif cmd == "reality_pubkey":
+            priv = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] != "-" else sys.stdin.read().strip()
+            print(curve25519_reality_pubkey(priv) or "")
         elif cmd == "reality_keypair":
             priv, pub = generate_reality_keypair()
             print(f"{priv} {pub}")
@@ -13788,8 +13800,9 @@ if __name__ == "__main__":
                     pf.write(pub + "\n")
             else:
                 print(f"{priv} {pub}")
-        elif cmd == "dnstt_pubkey" and len(sys.argv) > 2:
-            print(dnstt_pubkey_from_privkey(sys.argv[2]) or "")
+        elif cmd == "dnstt_pubkey":
+            priv = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] != "-" else sys.stdin.read().strip()
+            print(dnstt_pubkey_from_privkey(priv) or "")
 import os
 _p = os.environ.get("AWG_TMP_PRIV", "")
 if _p:
@@ -14126,16 +14139,22 @@ setup_masque_service() {
     if [ ! -f "$cert_file" ] || [ ! -f "$key_file" ]; then
         mkdir -p /etc/sing-box/ssl
         if [ ! -f /etc/sing-box/ssl/fullchain.pem ]; then
-            openssl req -x509 -newkey rsa:2048 -nodes \
-                -keyout /etc/sing-box/ssl/privkey.pem \
-                -out /etc/sing-box/ssl/fullchain.pem \
-                -days 365 -subj "/CN=${PRIMARY_DOMAIN:-localhost}" 2>/dev/null || true
+            (
+                umask 077
+                openssl req -x509 -newkey rsa:2048 -nodes \
+                    -keyout /etc/sing-box/ssl/privkey.pem \
+                    -out /etc/sing-box/ssl/fullchain.pem \
+                    -days 365 -subj "/CN=${PRIMARY_DOMAIN:-localhost}" 2>/dev/null
+            ) || true
+            chmod 600 /etc/sing-box/ssl/privkey.pem 2>/dev/null || true
         fi
         cert_file="/etc/sing-box/ssl/fullchain.pem"
         key_file="/etc/sing-box/ssl/privkey.pem"
     fi
 
-    cat << EOF > /etc/sing-box/masque.json
+    (
+        umask 077
+        cat << EOF > /etc/sing-box/masque.json
 {
   "log": {
     "level": "warn",
@@ -14198,6 +14217,8 @@ setup_masque_service() {
   }
 }
 EOF
+    )
+    chmod 600 /etc/sing-box/masque.json 2>/dev/null || true
 
     if is_openrc; then
         mkdir -p /etc/init.d /run/openrc 2>/dev/null || true
@@ -14789,13 +14810,15 @@ if __name__ == "__main__":
     import sys
     if len(sys.argv) > 1:
         cmd = sys.argv[1]
-        if cmd == "wg_pubkey" and len(sys.argv) > 2:
-            print(curve25519_pubkey(sys.argv[2]) or "")
+        if cmd == "wg_pubkey":
+            priv = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] != "-" else sys.stdin.read().strip()
+            print(curve25519_pubkey(priv) or "")
         elif cmd == "wg_keypair":
             priv, pub = generate_wg_keypair()
             print(f"{priv} {pub}")
-        elif cmd == "reality_pubkey" and len(sys.argv) > 2:
-            print(curve25519_reality_pubkey(sys.argv[2]) or "")
+        elif cmd == "reality_pubkey":
+            priv = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] != "-" else sys.stdin.read().strip()
+            print(curve25519_reality_pubkey(priv) or "")
         elif cmd == "reality_keypair":
             priv, pub = generate_reality_keypair()
             print(f"{priv} {pub}")
@@ -14808,8 +14831,9 @@ if __name__ == "__main__":
                     pf.write(pub + "\n")
             else:
                 print(f"{priv} {pub}")
-        elif cmd == "dnstt_pubkey" and len(sys.argv) > 2:
-            print(dnstt_pubkey_from_privkey(sys.argv[2]) or "")
+        elif cmd == "dnstt_pubkey":
+            priv = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] != "-" else sys.stdin.read().strip()
+            print(dnstt_pubkey_from_privkey(priv) or "")
 import sys
 key_file, pub_file = sys.argv[1], sys.argv[2]
 priv_hex, pub_hex = generate_dnstt_keypair()
@@ -15049,10 +15073,12 @@ PYEOF
         return 1
     fi
 
-    chown mita:mita "$m_cfg_file" "$m_compat_file" 2>/dev/null || true
-    chmod 600 "$m_cfg_file" "$m_compat_file" 2>/dev/null || true
+    chown root:mita "$(dirname "$m_cfg_file")" 2>/dev/null || chown root:root "$(dirname "$m_cfg_file")" 2>/dev/null || true
+    chown root:mita "$m_cfg_file" "$m_compat_file" 2>/dev/null || true
+    chmod 750 "$(dirname "$m_cfg_file")" 2>/dev/null || true
+    chmod 640 "$m_cfg_file" "$m_compat_file" 2>/dev/null || true
 
-    local mita_pre="mkdir -p /var/run/mita /var/lib/mita && chown -R mita:mita /var/run/mita /var/lib/mita /etc/mita && chmod 750 /var/run/mita /var/lib/mita /etc/mita && chmod 600 ${m_cfg_file} ${m_compat_file} 2>/dev/null || true"
+    local mita_pre="mkdir -p /var/run/mita /var/lib/mita && chown -R mita:mita /var/run/mita /var/lib/mita && chmod 750 /var/run/mita /var/lib/mita && [ ! -L ${m_cfg_file} ] && chmod 640 ${m_cfg_file} 2>/dev/null || true"
 
     if is_openrc; then
         mkdir -p /etc/init.d /run/openrc 2>/dev/null || true
@@ -17077,7 +17103,7 @@ install_step_nginx_config() {
         SUB_CLASH_PATH="${SUB_PATH}clash/"
     fi
     if [ -z "${XHTTP_STREAM_PATH:-}" ]; then
-        XHTTP_STREAM_PATH="/$(head /dev/urandom 2>/dev/null | tr -dc a-z0-9 | head -c 8 || echo "xh${RANDOM}")/"
+        XHTTP_STREAM_PATH="/$(generate_secret_token | cut -c1-12)/"
     fi
     DECOY_MODE="${DECOY_MODE:-1}"
     DEFAULT_FALLBACK="${DEFAULT_FALLBACK:-panel_3xui}"
@@ -21641,13 +21667,15 @@ if __name__ == "__main__":
     import sys
     if len(sys.argv) > 1:
         cmd = sys.argv[1]
-        if cmd == "wg_pubkey" and len(sys.argv) > 2:
-            print(curve25519_pubkey(sys.argv[2]) or "")
+        if cmd == "wg_pubkey":
+            priv = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] != "-" else sys.stdin.read().strip()
+            print(curve25519_pubkey(priv) or "")
         elif cmd == "wg_keypair":
             priv, pub = generate_wg_keypair()
             print(f"{priv} {pub}")
-        elif cmd == "reality_pubkey" and len(sys.argv) > 2:
-            print(curve25519_reality_pubkey(sys.argv[2]) or "")
+        elif cmd == "reality_pubkey":
+            priv = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] != "-" else sys.stdin.read().strip()
+            print(curve25519_reality_pubkey(priv) or "")
         elif cmd == "reality_keypair":
             priv, pub = generate_reality_keypair()
             print(f"{priv} {pub}")
@@ -21660,8 +21688,9 @@ if __name__ == "__main__":
                     pf.write(pub + "\n")
             else:
                 print(f"{priv} {pub}")
-        elif cmd == "dnstt_pubkey" and len(sys.argv) > 2:
-            print(dnstt_pubkey_from_privkey(sys.argv[2]) or "")
+        elif cmd == "dnstt_pubkey":
+            priv = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] != "-" else sys.stdin.read().strip()
+            print(dnstt_pubkey_from_privkey(priv) or "")
 
 def generate_vlessenc_keypair():
     for candidate in ["/usr/local/x-ui/bin/xray-linux-amd64", "/usr/local/x-ui/bin/xray-linux-arm64", "/usr/local/x-ui/bin/xray", "xray"]:
@@ -26202,19 +26231,21 @@ else
         [ -n "$py_bin" ] || return 1
 
         local script_path=""
-        local this_dir="${BASH_SOURCE[0]%/*}"
-        if [ -f "$this_dir/../xray/reality_scanner.py" ]; then
-            script_path="$this_dir/../xray/reality_scanner.py"
-        elif [ -f "src/xray/reality_scanner.py" ]; then
+        local this_dir=""
+        this_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo "")"
+        if [ -n "$this_dir" ] && [ -f "$this_dir/../xray/reality_scanner.py" ] && [ ! -L "$this_dir/../xray/reality_scanner.py" ]; then
+            local _rs_cand="$this_dir/../xray/reality_scanner.py"
+            if [ "${EUID:-$(id -u)}" -ne 0 ] || ( [[ "$_rs_cand" == /* ]] && [ "$(stat -c '%u' "$_rs_cand" 2>/dev/null)" = "0" ] && [ "$(stat -c '%u' "$(dirname "$_rs_cand")" 2>/dev/null)" = "0" ] && [[ ! "$(stat -c '%a' "$_rs_cand" 2>/dev/null)" =~ [2367]$ ]] && [[ ! "$(stat -c '%a' "$_rs_cand" 2>/dev/null)" =~ [2367][0-7]$ ]] && [[ ! "$(stat -c '%a' "$(dirname "$_rs_cand")" 2>/dev/null)" =~ [2367]$ ]] && [[ ! "$(stat -c '%a' "$(dirname "$_rs_cand")" 2>/dev/null)" =~ [2367][0-7]$ ]] ); then
+                script_path="$_rs_cand"
+            fi
+        elif [ "${EUID:-$(id -u)}" -ne 0 ] && [ -f "src/xray/reality_scanner.py" ] && [ ! -L "src/xray/reality_scanner.py" ]; then
             script_path="src/xray/reality_scanner.py"
-        elif [ -f "./reality_scanner.py" ]; then
-            script_path="./reality_scanner.py"
         fi
 
         if [ -n "$script_path" ]; then
-            "$py_bin" "$script_path" "$@"
+            "$py_bin" -I "$script_path" "$@"
         else
-            "$py_bin" - "$@" << 'EOF_REALITY_SCANNER' 2>/dev/null
+            "$py_bin" -I - "$@" << 'EOF_REALITY_SCANNER' 2>/dev/null
 #!/usr/bin/env python3
 """
 src/xray/reality_scanner.py - Autonomous REALITY Mask Target & SNI Pool Scanner.

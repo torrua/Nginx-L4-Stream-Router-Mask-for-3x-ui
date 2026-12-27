@@ -750,8 +750,10 @@ fi
 log()  { echo -e "[$(date '+%Y-%m-%d %H:%M:%S')] [+] $*"; }
 warn() { echo -e "[$(date '+%Y-%m-%d %H:%M:%S')] [!] $*" >&2; }
 
+umask 077
 BACKUP_DIR="/var/backups/vpn-autoupdate"
 mkdir -p "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR" 2>/dev/null || true
 TS=$(date +%F_%H%M%S)
 
 if [ -d /etc/amnezia/amneziawg ]; then

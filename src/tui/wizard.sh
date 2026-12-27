@@ -371,19 +371,21 @@ else
         [ -n "$py_bin" ] || return 1
 
         local script_path=""
-        local this_dir="${BASH_SOURCE[0]%/*}"
-        if [ -f "$this_dir/../xray/reality_scanner.py" ]; then
-            script_path="$this_dir/../xray/reality_scanner.py"
-        elif [ -f "src/xray/reality_scanner.py" ]; then
+        local this_dir=""
+        this_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo "")"
+        if [ -n "$this_dir" ] && [ -f "$this_dir/../xray/reality_scanner.py" ] && [ ! -L "$this_dir/../xray/reality_scanner.py" ]; then
+            local _rs_cand="$this_dir/../xray/reality_scanner.py"
+            if [ "${EUID:-$(id -u)}" -ne 0 ] || ( [[ "$_rs_cand" == /* ]] && [ "$(stat -c '%u' "$_rs_cand" 2>/dev/null)" = "0" ] && [ "$(stat -c '%u' "$(dirname "$_rs_cand")" 2>/dev/null)" = "0" ] && [[ ! "$(stat -c '%a' "$_rs_cand" 2>/dev/null)" =~ [2367]$ ]] && [[ ! "$(stat -c '%a' "$_rs_cand" 2>/dev/null)" =~ [2367][0-7]$ ]] && [[ ! "$(stat -c '%a' "$(dirname "$_rs_cand")" 2>/dev/null)" =~ [2367]$ ]] && [[ ! "$(stat -c '%a' "$(dirname "$_rs_cand")" 2>/dev/null)" =~ [2367][0-7]$ ]] ); then
+                script_path="$_rs_cand"
+            fi
+        elif [ "${EUID:-$(id -u)}" -ne 0 ] && [ -f "src/xray/reality_scanner.py" ] && [ ! -L "src/xray/reality_scanner.py" ]; then
             script_path="src/xray/reality_scanner.py"
-        elif [ -f "./reality_scanner.py" ]; then
-            script_path="./reality_scanner.py"
         fi
 
         if [ -n "$script_path" ]; then
-            "$py_bin" "$script_path" "$@"
+            "$py_bin" -I "$script_path" "$@"
         else
-            "$py_bin" - "$@" << 'EOF_REALITY_SCANNER' 2>/dev/null
+            "$py_bin" -I - "$@" << 'EOF_REALITY_SCANNER' 2>/dev/null
 # @include "xray/reality_scanner.py"
 EOF_REALITY_SCANNER
         fi

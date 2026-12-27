@@ -26,7 +26,7 @@
         SUB_CLASH_PATH="${SUB_PATH}clash/"
     fi
     if [ -z "${XHTTP_STREAM_PATH:-}" ]; then
-        XHTTP_STREAM_PATH="/$(head /dev/urandom 2>/dev/null | tr -dc a-z0-9 | head -c 8 || echo "xh${RANDOM}")/"
+        XHTTP_STREAM_PATH="/$(generate_secret_token | cut -c1-12)/"
     fi
     DECOY_MODE="${DECOY_MODE:-1}"
     DEFAULT_FALLBACK="${DEFAULT_FALLBACK:-panel_3xui}"

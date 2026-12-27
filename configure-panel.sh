@@ -350,8 +350,10 @@ fi
 log()  { echo -e "[$(date '+%Y-%m-%d %H:%M:%S')] [+] $*"; }
 warn() { echo -e "[$(date '+%Y-%m-%d %H:%M:%S')] [!] $*" >&2; }
 
+umask 077
 BACKUP_DIR="/var/backups/vpn-autoupdate"
 mkdir -p "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR" 2>/dev/null || true
 TS=$(date +%F_%H%M%S)
 
 if [ -d /etc/amnezia/amneziawg ]; then
@@ -5474,13 +5476,15 @@ if __name__ == "__main__":
     import sys
     if len(sys.argv) > 1:
         cmd = sys.argv[1]
-        if cmd == "wg_pubkey" and len(sys.argv) > 2:
-            print(curve25519_pubkey(sys.argv[2]) or "")
+        if cmd == "wg_pubkey":
+            priv = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] != "-" else sys.stdin.read().strip()
+            print(curve25519_pubkey(priv) or "")
         elif cmd == "wg_keypair":
             priv, pub = generate_wg_keypair()
             print(f"{priv} {pub}")
-        elif cmd == "reality_pubkey" and len(sys.argv) > 2:
-            print(curve25519_reality_pubkey(sys.argv[2]) or "")
+        elif cmd == "reality_pubkey":
+            priv = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] != "-" else sys.stdin.read().strip()
+            print(curve25519_reality_pubkey(priv) or "")
         elif cmd == "reality_keypair":
             priv, pub = generate_reality_keypair()
             print(f"{priv} {pub}")
@@ -5493,8 +5497,9 @@ if __name__ == "__main__":
                     pf.write(pub + "\n")
             else:
                 print(f"{priv} {pub}")
-        elif cmd == "dnstt_pubkey" and len(sys.argv) > 2:
-            print(dnstt_pubkey_from_privkey(sys.argv[2]) or "")
+        elif cmd == "dnstt_pubkey":
+            priv = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] != "-" else sys.stdin.read().strip()
+            print(dnstt_pubkey_from_privkey(priv) or "")
 
 def generate_vlessenc_keypair():
     for candidate in ["/usr/local/x-ui/bin/xray-linux-amd64", "/usr/local/x-ui/bin/xray-linux-arm64", "/usr/local/x-ui/bin/xray", "xray"]:

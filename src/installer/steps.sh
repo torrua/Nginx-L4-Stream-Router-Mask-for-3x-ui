@@ -202,16 +202,22 @@ setup_masque_service() {
     if [ ! -f "$cert_file" ] || [ ! -f "$key_file" ]; then
         mkdir -p /etc/sing-box/ssl
         if [ ! -f /etc/sing-box/ssl/fullchain.pem ]; then
-            openssl req -x509 -newkey rsa:2048 -nodes \
-                -keyout /etc/sing-box/ssl/privkey.pem \
-                -out /etc/sing-box/ssl/fullchain.pem \
-                -days 365 -subj "/CN=${PRIMARY_DOMAIN:-localhost}" 2>/dev/null || true
+            (
+                umask 077
+                openssl req -x509 -newkey rsa:2048 -nodes \
+                    -keyout /etc/sing-box/ssl/privkey.pem \
+                    -out /etc/sing-box/ssl/fullchain.pem \
+                    -days 365 -subj "/CN=${PRIMARY_DOMAIN:-localhost}" 2>/dev/null
+            ) || true
+            chmod 600 /etc/sing-box/ssl/privkey.pem 2>/dev/null || true
         fi
         cert_file="/etc/sing-box/ssl/fullchain.pem"
         key_file="/etc/sing-box/ssl/privkey.pem"
     fi
 
-    cat << EOF > /etc/sing-box/masque.json
+    (
+        umask 077
+        cat << EOF > /etc/sing-box/masque.json
 {
   "log": {
     "level": "warn",
@@ -274,6 +280,8 @@ setup_masque_service() {
   }
 }
 EOF
+    )
+    chmod 600 /etc/sing-box/masque.json 2>/dev/null || true
 
     if is_openrc; then
         mkdir -p /etc/init.d /run/openrc 2>/dev/null || true
@@ -971,10 +979,12 @@ PYEOF
         return 1
     fi
 
-    chown mita:mita "$m_cfg_file" "$m_compat_file" 2>/dev/null || true
-    chmod 600 "$m_cfg_file" "$m_compat_file" 2>/dev/null || true
+    chown root:mita "$(dirname "$m_cfg_file")" 2>/dev/null || chown root:root "$(dirname "$m_cfg_file")" 2>/dev/null || true
+    chown root:mita "$m_cfg_file" "$m_compat_file" 2>/dev/null || true
+    chmod 750 "$(dirname "$m_cfg_file")" 2>/dev/null || true
+    chmod 640 "$m_cfg_file" "$m_compat_file" 2>/dev/null || true
 
-    local mita_pre="mkdir -p /var/run/mita /var/lib/mita && chown -R mita:mita /var/run/mita /var/lib/mita /etc/mita && chmod 750 /var/run/mita /var/lib/mita /etc/mita && chmod 600 ${m_cfg_file} ${m_compat_file} 2>/dev/null || true"
+    local mita_pre="mkdir -p /var/run/mita /var/lib/mita && chown -R mita:mita /var/run/mita /var/lib/mita && chmod 750 /var/run/mita /var/lib/mita && [ ! -L ${m_cfg_file} ] && chmod 640 ${m_cfg_file} 2>/dev/null || true"
 
     if is_openrc; then
         mkdir -p /etc/init.d /run/openrc 2>/dev/null || true

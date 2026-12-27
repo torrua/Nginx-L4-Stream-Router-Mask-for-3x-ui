@@ -1,0 +1,3 @@
+pytest>=8.0
+pexpect>=4.9
+pytest-testinfra>=10.0

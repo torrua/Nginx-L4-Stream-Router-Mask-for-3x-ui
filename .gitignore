@@ -25,6 +25,7 @@ credentials.json
 client_secrets.json
 passwords.txt
 *.txt
+!tests/e2e/requirements.txt
 *.token
 *.tokens
 *.secret

@@ -17647,6 +17647,7 @@ server {
 
     # --- ЛОКАЦИЯ 1.1: SSO-МОСТ ДЛЯ ВЕБ-ДИАГНОСТИКИ ИЗ ПАНЕЛИ 3X-UI ---
     location = ${PANEL_PATH}diag {
+        limit_except GET HEAD { deny all; }
         auth_request /__diag_auth;
         error_page 401 403 = @diag_login;
         try_files /__nonexistent @diag_sso_ok;
@@ -17663,6 +17664,7 @@ server {
     }
     location = /__diag_auth {
         internal;
+        proxy_method GET;
         proxy_pass http://127.0.0.1:$PANEL_PORT${PANEL_PATH}panel/;
         proxy_http_version 1.1;
         proxy_redirect off;
@@ -17672,7 +17674,7 @@ server {
         proxy_pass_request_body off;
         proxy_set_header Content-Length "";
         proxy_intercept_errors on;
-        error_page 300 301 302 303 304 305 307 308 400 401 402 403 404 405 500 501 502 503 504 =401 @diag_denied;
+        error_page 300 301 302 303 304 305 306 307 308 400 401 402 403 404 405 500 501 502 503 504 =401 @diag_denied;
     }
     location @diag_denied { return 401; }
 
@@ -17945,6 +17947,7 @@ server {
 
     # --- ЛОКАЦИЯ 1.1: SSO-МОСТ ДЛЯ ВЕБ-ДИАГНОСТИКИ ИЗ ПАНЕЛИ 3X-UI ---
     location = ${PANEL_PATH}diag {
+        limit_except GET HEAD { deny all; }
         auth_request /__diag_auth;
         error_page 401 403 = @diag_login;
         try_files /__nonexistent @diag_sso_ok;
@@ -17961,6 +17964,7 @@ server {
     }
     location = /__diag_auth {
         internal;
+        proxy_method GET;
         proxy_pass http://127.0.0.1:$PANEL_PORT${PANEL_PATH}panel/;
         proxy_http_version 1.1;
         proxy_redirect off;
@@ -17970,7 +17974,7 @@ server {
         proxy_pass_request_body off;
         proxy_set_header Content-Length "";
         proxy_intercept_errors on;
-        error_page 300 301 302 303 304 305 307 308 400 401 402 403 404 405 500 501 502 503 504 =401 @diag_denied;
+        error_page 300 301 302 303 304 305 306 307 308 400 401 402 403 404 405 500 501 502 503 504 =401 @diag_denied;
     }
     location @diag_denied { return 401; }
 

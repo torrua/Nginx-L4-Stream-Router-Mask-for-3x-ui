@@ -4472,8 +4472,17 @@ EOF_HELP
             log "Служба 3X-UI не обнаружена на сервере. Автоматическая установка..."
             install_3xui_task() {
                 export DEBIAN_FRONTEND=noninteractive
-                curl -Ls --connect-timeout 15 https://raw.githubusercontent.com/mhsanaei/3x-ui/master/install.sh -o /tmp/install_3xui.sh
-                printf "n\n" | bash /tmp/install_3xui.sh
+                local xui_inst
+                xui_inst="$(mktemp "${TMPDIR:-/tmp}/install_3xui.XXXXXX.sh")" || return 1
+                if ! curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 \
+                    https://raw.githubusercontent.com/mhsanaei/3x-ui/master/install.sh -o "$xui_inst"; then
+                    rm -f -- "$xui_inst"
+                    return 1
+                fi
+                local rc=0
+                printf "n\n" | bash "$xui_inst" || rc=$?
+                rm -f -- "$xui_inst"
+                return "$rc"
             }
             run_with_spinner "Установка официального ядра 3X-UI (mhsanaei)" install_3xui_task
             for p in "$DB_PATH" "/usr/local/x-ui/bin/x-ui.db" "/etc/x-ui/db/x-ui.db"; do
@@ -4902,12 +4911,18 @@ def resolve_cert_key_paths(target_dom: str, env_cert: str = "", env_key: str = "
     # Автогенерация самоподписанного сертификата в каталоге x-ui, если openssl доступен
     try:
         import subprocess
-        subprocess.run(
-            ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
-             "-keyout", _h_k, "-out", _h_c, "-days", "3650",
-             "-subj", f"/CN={target_dom}"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True
-        )
+        _old_um = os.umask(0o077)
+        try:
+            subprocess.run(
+                ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                 "-keyout", _h_k, "-out", _h_c, "-days", "3650",
+                 "-subj", f"/CN={target_dom}"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True
+            )
+            if os.path.isfile(_h_k):
+                os.chmod(_h_k, 0o600)
+        finally:
+            os.umask(_old_um)
         if os.path.isfile(_h_c) and os.path.isfile(_h_k):
             print(f"  [СОЗДАНО] Автоматически сгенерирован самоподписанный SSL для {target_dom}: /etc/x-ui/server.crt")
             return "/etc/x-ui/server.crt", "/etc/x-ui/server.key"
@@ -5012,7 +5027,7 @@ if user_row:
         print(f"  [ИНФО] Администратор (ID {admin_id}): логин='{new_user}', пароль ожидает хэширования через CLI x-ui.")
 else:
     admin_id = 1
-    new_pass = hashed_pass if hashed_pass else "admin"
+    new_pass = hashed_pass if hashed_pass else secrets.token_urlsafe(16)
     if not dry_run:
         cur.execute("INSERT INTO users (id, username, password) VALUES (1, ?, ?)", (admin_user or "admin", new_pass))
     print(f"  [СОЗДАНО] Администратор: логин='{admin_user or 'admin'}', пароль создан.")

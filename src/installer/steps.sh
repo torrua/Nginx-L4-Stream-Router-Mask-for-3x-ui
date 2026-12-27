@@ -1,11 +1,14 @@
 if ! declare -f is_openrc >/dev/null 2>&1; then
     _STEPS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || echo "")"
-    if [ -n "$_STEPS_DIR" ] && [ -f "${_STEPS_DIR}/../system/service.sh" ]; then
-        # shellcheck disable=SC1091
-        source "${_STEPS_DIR}/../system/service.sh"
-    elif [ -f "src/system/service.sh" ]; then
-        # shellcheck disable=SC1091
-        source "src/system/service.sh"
+    _SVC_CAND=""
+    if [ -n "$_STEPS_DIR" ] && [ -f "${_STEPS_DIR}/../system/service.sh" ] && [ ! -L "${_STEPS_DIR}/../system/service.sh" ]; then
+        _SVC_CAND="${_STEPS_DIR}/../system/service.sh"
+    elif [ "${EUID:-$(id -u)}" -ne 0 ] && [ -f "src/system/service.sh" ] && [ ! -L "src/system/service.sh" ]; then
+        _SVC_CAND="src/system/service.sh"
+    fi
+    if [ -n "$_SVC_CAND" ] && { [ "${EUID:-$(id -u)}" -ne 0 ] || ( [[ "$_SVC_CAND" == /* ]] && [ "$(stat -c '%u' "$_SVC_CAND" 2>/dev/null)" = "0" ] && [ "$(stat -c '%u' "$(dirname "$_SVC_CAND")" 2>/dev/null)" = "0" ] && [[ ! "$(stat -c '%a' "$_SVC_CAND" 2>/dev/null)" =~ [2367]$ ]] && [[ ! "$(stat -c '%a' "$_SVC_CAND" 2>/dev/null)" =~ [2367][0-7]$ ]] && [[ ! "$(stat -c '%a' "$(dirname "$_SVC_CAND")" 2>/dev/null)" =~ [2367]$ ]] && [[ ! "$(stat -c '%a' "$(dirname "$_SVC_CAND")" 2>/dev/null)" =~ [2367][0-7]$ ]] ); }; then
+        # shellcheck disable=SC1090
+        source "$_SVC_CAND"
     else
         is_openrc() { return 1; }
         is_systemd() { command -v systemctl >/dev/null 2>&1; }
@@ -1067,9 +1070,11 @@ EOF
     fi
 
     # Развертывание CLI-менеджера пользователей Mieru
-    local src_mgr="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../system" 2>/dev/null && pwd)/mieru-mgr.sh"
-    if [ -f "$src_mgr" ]; then
-        cp -f "$src_mgr" "${bin_dir}/mieru-mgr"
+    local _mgr_dir
+    _mgr_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../system" 2>/dev/null && pwd || echo "")"
+    local src_mgr="${_mgr_dir:+${_mgr_dir}/mieru-mgr.sh}"
+    if [ -n "$src_mgr" ] && [ -f "$src_mgr" ] && [ ! -L "$src_mgr" ] && { [ "${EUID:-$(id -u)}" -ne 0 ] || ( [[ "$src_mgr" == /* ]] && [ "$(stat -c '%u' "$src_mgr" 2>/dev/null)" = "0" ] && [ "$(stat -c '%u' "$_mgr_dir" 2>/dev/null)" = "0" ] && [[ ! "$(stat -c '%a' "$src_mgr" 2>/dev/null)" =~ [2367]$ ]] && [[ ! "$(stat -c '%a' "$src_mgr" 2>/dev/null)" =~ [2367][0-7]$ ]] && [[ ! "$(stat -c '%a' "$_mgr_dir" 2>/dev/null)" =~ [2367]$ ]] && [[ ! "$(stat -c '%a' "$_mgr_dir" 2>/dev/null)" =~ [2367][0-7]$ ]] ); }; then
+        cp -f -- "$src_mgr" "${bin_dir}/mieru-mgr"
     fi
     if [ ! -f "${bin_dir}/mieru-mgr" ]; then
         cat << 'EOF_MIERU_MGR' > "${bin_dir}/mieru-mgr"

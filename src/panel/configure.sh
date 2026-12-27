@@ -421,8 +421,17 @@ EOF_HELP
             log "Служба 3X-UI не обнаружена на сервере. Автоматическая установка..."
             install_3xui_task() {
                 export DEBIAN_FRONTEND=noninteractive
-                curl -Ls --connect-timeout 15 https://raw.githubusercontent.com/mhsanaei/3x-ui/master/install.sh -o /tmp/install_3xui.sh
-                printf "n\n" | bash /tmp/install_3xui.sh
+                local xui_inst
+                xui_inst="$(mktemp "${TMPDIR:-/tmp}/install_3xui.XXXXXX.sh")" || return 1
+                if ! curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 \
+                    https://raw.githubusercontent.com/mhsanaei/3x-ui/master/install.sh -o "$xui_inst"; then
+                    rm -f -- "$xui_inst"
+                    return 1
+                fi
+                local rc=0
+                printf "n\n" | bash "$xui_inst" || rc=$?
+                rm -f -- "$xui_inst"
+                return "$rc"
             }
             run_with_spinner "Установка официального ядра 3X-UI (mhsanaei)" install_3xui_task
             for p in "$DB_PATH" "/usr/local/x-ui/bin/x-ui.db" "/etc/x-ui/db/x-ui.db"; do

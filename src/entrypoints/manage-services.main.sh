@@ -43,7 +43,12 @@ ensure_env() {
     if [ ! -f "$ENV_FILE" ]; then
         if [ -f "$ENV_EXAMPLE" ]; then
             log "Создание конфигурации ${ENV_FILE} из шаблона..."
+            local _old_um
+            _old_um=$(umask)
+            umask 077
             cp "$ENV_EXAMPLE" "$ENV_FILE"
+            chmod 600 "$ENV_FILE" 2>/dev/null || true
+            umask "$_old_um"
             # Генерация криптографических паролей
             local rand_masque rand_stls rand_naive rand_ws
             rand_masque="$(generate_urlsafe_token 16)"
@@ -84,7 +89,9 @@ ensure_configs() {
         local m_key="${MASQUE_KEY_PATH:-/etc/ssl/certs/privkey.pem}"
 
         if command -v python3 >/dev/null 2>&1; then
-            python3 - "$masque_tpl" "$masque_cfg" "$m_port" "$m_user" "$m_pass" "$m_dom" "$m_cert" "$m_key" << 'EOF_MASQUE_CFG' 2>/dev/null || cp "$masque_tpl" "$masque_cfg"
+            (
+                umask 077
+                python3 -I - "$masque_tpl" "$masque_cfg" "$m_port" "$m_user" "$m_pass" "$m_dom" "$m_cert" "$m_key" << 'EOF_MASQUE_CFG'
 import json, sys
 tpl, cfg, m_port, m_user, m_pass, m_dom, m_cert, m_key = sys.argv[1:9]
 with open(tpl, 'r', encoding='utf-8') as f:
@@ -102,6 +109,8 @@ for ib in data.get('inbounds', []):
 with open(cfg, 'w', encoding='utf-8') as f:
     json.dump(data, f, indent=2)
 EOF_MASQUE_CFG
+            ) || die "Не удалось сгенерировать конфигурацию Sing-box MASQUE ($masque_cfg)."
+            chmod 600 "$masque_cfg" 2>/dev/null || true
         else
             sed -e "s|\"listen_port\": 8449|\"listen_port\": ${m_port}|g" \
                 -e "s|\"username\": \"client\"|\"username\": \"${m_user}\"|g" \

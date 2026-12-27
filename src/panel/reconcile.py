@@ -209,12 +209,18 @@ def resolve_cert_key_paths(target_dom: str, env_cert: str = "", env_key: str = "
     # Автогенерация самоподписанного сертификата в каталоге x-ui, если openssl доступен
     try:
         import subprocess
-        subprocess.run(
-            ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
-             "-keyout", _h_k, "-out", _h_c, "-days", "3650",
-             "-subj", f"/CN={target_dom}"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True
-        )
+        _old_um = os.umask(0o077)
+        try:
+            subprocess.run(
+                ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                 "-keyout", _h_k, "-out", _h_c, "-days", "3650",
+                 "-subj", f"/CN={target_dom}"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True
+            )
+            if os.path.isfile(_h_k):
+                os.chmod(_h_k, 0o600)
+        finally:
+            os.umask(_old_um)
         if os.path.isfile(_h_c) and os.path.isfile(_h_k):
             print(f"  [СОЗДАНО] Автоматически сгенерирован самоподписанный SSL для {target_dom}: /etc/x-ui/server.crt")
             return "/etc/x-ui/server.crt", "/etc/x-ui/server.key"
@@ -319,7 +325,7 @@ if user_row:
         print(f"  [ИНФО] Администратор (ID {admin_id}): логин='{new_user}', пароль ожидает хэширования через CLI x-ui.")
 else:
     admin_id = 1
-    new_pass = hashed_pass if hashed_pass else "admin"
+    new_pass = hashed_pass if hashed_pass else secrets.token_urlsafe(16)
     if not dry_run:
         cur.execute("INSERT INTO users (id, username, password) VALUES (1, ?, ?)", (admin_user or "admin", new_pass))
     print(f"  [СОЗДАНО] Администратор: логин='{admin_user or 'admin'}', пароль создан.")

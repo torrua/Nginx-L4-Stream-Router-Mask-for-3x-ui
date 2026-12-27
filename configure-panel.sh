@@ -4482,7 +4482,14 @@ EOF_HELP
                     return 1
                 fi
                 local rc=0
-                printf "n\n" | bash "$xui_inst" || rc=$?
+                (
+                    export XUI_NONINTERACTIVE=1
+                    [ -n "${ADMIN_USERNAME:-}" ] && export XUI_USERNAME="$ADMIN_USERNAME"
+                    [ -n "${ADMIN_PASSWORD:-}" ] && export XUI_PASSWORD="$ADMIN_PASSWORD"
+                    [ -n "${PANEL_PORT:-}" ] && export XUI_PANEL_PORT="$PANEL_PORT"
+                    [ -n "${PANEL_PATH:-}" ] && export XUI_WEB_BASE_PATH="${PANEL_PATH#/}"
+                    bash "$xui_inst"
+                ) || rc=$?
                 rm -f -- "$xui_inst"
                 return "$rc"
             }

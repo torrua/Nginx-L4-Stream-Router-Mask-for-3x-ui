@@ -113,7 +113,11 @@ prompt_secret() {
     fi
 
     local input_val
-    read -rp "$(echo -e "${prompt_text}${prompt_suffix}: ")" input_val </dev/tty || read -r input_val || true
+    if read -rsp "$(echo -e "${prompt_text}${prompt_suffix}: ")" input_val </dev/tty; then
+        echo "" >/dev/tty 2>/dev/null || true
+    else
+        read -rs input_val || true
+    fi
     if [ "${WIZARD_ALLOW_BACK:-0}" -eq 1 ]; then
         if [[ "${input_val,,}" == "b" || "${input_val,,}" == "back" || "${input_val,,}" == "назад" ]]; then
             return 10

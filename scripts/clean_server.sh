@@ -102,6 +102,8 @@ EFFECTIVE_EXTRA_PORT="${ADDITIONAL_SSH_PORT:-${DETECTED_SSH_PORT:-}}"
     if [ -s /root/.ssh/authorized_keys ]; then
         echo "PermitRootLogin prohibit-password"
         echo "PasswordAuthentication no"
+        echo "KbdInteractiveAuthentication no"
+        echo "ChallengeResponseAuthentication no"
     else
         echo "[-] Внимание: /root/.ssh/authorized_keys пуст — PasswordAuthentication оставлен без изменений (anti-lockout)." >&2
     fi

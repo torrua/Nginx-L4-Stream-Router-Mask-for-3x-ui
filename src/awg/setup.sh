@@ -403,11 +403,12 @@ deploy_amneziawg_backend() {
                 srv_pub=$(echo "$srv_priv" | awg pubkey 2>/dev/null || true)
             else
                 srv_priv="$(generate_base64_token 32)"
-                srv_pub=$(python3 -I - "$srv_priv" << 'EOF_CRYPTO_PUB' 2>/dev/null || true
+                srv_pub=$(AWG_TMP_PRIV="$srv_priv" python3 -I - << 'EOF_CRYPTO_PUB' 2>/dev/null || true
 # @include "common/crypto_engine.py"
-import sys
-if len(sys.argv) > 1:
-    print(curve25519_pubkey(sys.argv[1]) or "")
+import os
+_p = os.environ.get("AWG_TMP_PRIV", "")
+if _p:
+    print(curve25519_pubkey(_p) or "")
 EOF_CRYPTO_PUB
 )
             fi

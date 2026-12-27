@@ -55,10 +55,10 @@ resolve_mieru_config_path() {
 
 resolve_server_domain() {
     local dom="${PRIMARY_DOMAIN:-}"
-    if [ -z "$dom" ] && [ -f "/etc/server-setup.env" ]; then
+    if [ -z "$dom" ] && [ -f "/etc/server-setup.env" ] && [ ! -L "/etc/server-setup.env" ]; then
         dom="$(grep -E '^PRIMARY_DOMAIN=' /etc/server-setup.env 2>/dev/null | cut -d'=' -f2 | tr -d '"'\'' ' || true)"
     fi
-    if [ -z "$dom" ] && [ -f "server-setup.env" ]; then
+    if [ -z "$dom" ] && [ "${EUID:-$(id -u)}" -ne 0 ] && [ -f "server-setup.env" ] && [ ! -L "server-setup.env" ]; then
         dom="$(grep -E '^PRIMARY_DOMAIN=' server-setup.env 2>/dev/null | cut -d'=' -f2 | tr -d '"'\'' ' || true)"
     fi
     if [ -z "$dom" ] && [ -f "/root/mieru-client.json" ]; then

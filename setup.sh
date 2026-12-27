@@ -4665,16 +4665,15 @@ setup_uninstall_command() {
 #!/usr/bin/env bash
 # Universal VPN stack uninstall runner
 set -e
-if [ -f "/root/uninstall.sh" ]; then
+if [ -f "/root/uninstall.sh" ] && [ ! -L "/root/uninstall.sh" ]; then
     exec bash "/root/uninstall.sh" "$@"
-elif [ -f "./uninstall.sh" ]; then
-    exec bash "./uninstall.sh" "$@"
-elif [ -f "/root/install.sh" ]; then
+elif [ -f "/root/install.sh" ] && [ ! -L "/root/install.sh" ]; then
     exec bash "/root/install.sh" --uninstall "$@"
-elif [ -f "/root/setup.sh" ]; then
+elif [ -f "/root/setup.sh" ] && [ ! -L "/root/setup.sh" ]; then
     exec bash "/root/setup.sh" --uninstall "$@"
 else
-    curl -sSL "https://raw.githubusercontent.com/torrua/Nginx-L4-Stream-Router-Mask-for-3x-ui/main/uninstall.sh" | bash -s -- "$@"
+    echo "[ERROR] Локальный uninstall.sh / setup.sh в /root не найден. Автозагрузка из сети отключена в целях безопасности." >&2
+    exit 1
 fi
 EOF_VPN_UNINSTALL
     chmod 755 "$bin_path" 2>/dev/null || true
@@ -4727,9 +4726,8 @@ sanitize_debug_log() {
 get_log_export_target() {
     local cand
     for cand in "${SERVER_SETUP_LOG:-}" \
-                "/var/log/server-setup.log" \
-                "${TMPDIR:-/tmp}/server-setup.log"; do
-        if [ -n "$cand" ] && [ -f "$cand" ]; then
+                "/var/log/server-setup.log"; do
+        if [ -n "$cand" ] && [ -f "$cand" ] && [ ! -L "$cand" ]; then
             echo "$cand"
             return 0
         fi
@@ -4994,9 +4992,9 @@ run_yabs_benchmark() {
         "$TEST_YABS_RUNNER" "$flags" 2>&1 | tee "$log_file"
     elif [ -n "$flags" ]; then
         # shellcheck disable=SC2086
-        curl -sL "$yabs_url" | bash -s -- $flags 2>&1 | tee "$log_file"
+        curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 "$yabs_url" | bash -s -- $flags 2>&1 | tee "$log_file"
     else
-        curl -sL "$yabs_url" | bash 2>&1 | tee "$log_file"
+        curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 "$yabs_url" | bash 2>&1 | tee "$log_file"
     fi
     local exit_code=${PIPESTATUS[0]:-$?}
 
@@ -5209,7 +5207,11 @@ prompt_secret() {
     fi
 
     local input_val
-    read -rp "$(echo -e "${prompt_text}${prompt_suffix}: ")" input_val </dev/tty || read -r input_val || true
+    if read -rsp "$(echo -e "${prompt_text}${prompt_suffix}: ")" input_val </dev/tty; then
+        echo "" >/dev/tty 2>/dev/null || true
+    else
+        read -rs input_val || true
+    fi
     if [ "${WIZARD_ALLOW_BACK:-0}" -eq 1 ]; then
         if [[ "${input_val,,}" == "b" || "${input_val,,}" == "back" || "${input_val,,}" == "назад" ]]; then
             return 10
@@ -6798,6 +6800,7 @@ get_port_listener_info() {
 is_port_in_use() {
     local proto="$1"
     local port="$2"
+    [[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || return 1
     if command -v ss >/dev/null 2>&1; then
         local flag="-t"
         [ "$proto" = "udp" ] && flag="-u"
@@ -6806,7 +6809,7 @@ is_port_in_use() {
         local flag="-t"
         [ "$proto" = "udp" ] && flag="-u"
         netstat -l -n "$flag" 2>/dev/null | grep -qE ":${port}\b" && return 0
-    elif [ "$proto" = "tcp" ] && timeout 1 bash -c "</dev/tcp/127.0.0.1/$port" 2>/dev/null; then
+    elif [ "$proto" = "tcp" ] && timeout 1 bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$1"' _ "$port" 2>/dev/null; then
         return 0
     fi
     return 1
@@ -13631,7 +13634,7 @@ deploy_amneziawg_backend() {
                 srv_pub=$(echo "$srv_priv" | awg pubkey 2>/dev/null || true)
             else
                 srv_priv="$(generate_base64_token 32)"
-                srv_pub=$(python3 -I - "$srv_priv" << 'EOF_CRYPTO_PUB' 2>/dev/null || true
+                srv_pub=$(AWG_TMP_PRIV="$srv_priv" python3 -I - << 'EOF_CRYPTO_PUB' 2>/dev/null || true
 """
 src/common/crypto_engine.py - Unified RFC 7748 X25519 / Curve25519 Cryptographic Engine.
 
@@ -13787,9 +13790,10 @@ if __name__ == "__main__":
                 print(f"{priv} {pub}")
         elif cmd == "dnstt_pubkey" and len(sys.argv) > 2:
             print(dnstt_pubkey_from_privkey(sys.argv[2]) or "")
-import sys
-if len(sys.argv) > 1:
-    print(curve25519_pubkey(sys.argv[1]) or "")
+import os
+_p = os.environ.get("AWG_TMP_PRIV", "")
+if _p:
+    print(curve25519_pubkey(_p) or "")
 EOF_CRYPTO_PUB
 )
             fi
@@ -15204,10 +15208,10 @@ resolve_mieru_config_path() {
 
 resolve_server_domain() {
     local dom="${PRIMARY_DOMAIN:-}"
-    if [ -z "$dom" ] && [ -f "/etc/server-setup.env" ]; then
+    if [ -z "$dom" ] && [ -f "/etc/server-setup.env" ] && [ ! -L "/etc/server-setup.env" ]; then
         dom="$(grep -E '^PRIMARY_DOMAIN=' /etc/server-setup.env 2>/dev/null | cut -d'=' -f2 | tr -d '"'\'' ' || true)"
     fi
-    if [ -z "$dom" ] && [ -f "server-setup.env" ]; then
+    if [ -z "$dom" ] && [ "${EUID:-$(id -u)}" -ne 0 ] && [ -f "server-setup.env" ] && [ ! -L "server-setup.env" ]; then
         dom="$(grep -E '^PRIMARY_DOMAIN=' server-setup.env 2>/dev/null | cut -d'=' -f2 | tr -d '"'\'' ' || true)"
     fi
     if [ -z "$dom" ] && [ -f "/root/mieru-client.json" ]; then
@@ -18337,6 +18341,11 @@ if is_true "${ENABLE_HY2:-0}" && \
    [ -n "${HY2_PORT:-}" ] && [ -n "${HY2_PORT_HOPPING_RANGE:-}" ]; then
 
     PH_RANGE="${HY2_PORT_HOPPING_RANGE}"
+    if [[ ! "$HY2_PORT" =~ ^[0-9]+$ ]] || [ "$HY2_PORT" -lt 1 ] || [ "$HY2_PORT" -gt 65535 ]; then
+        warn "Некорректный HY2_PORT ('$HY2_PORT'); правила Port Hopping пропущены."
+    elif [[ ! "$PH_RANGE" =~ ^[0-9]+:[0-9]+$ ]]; then
+        warn "Некорректный HY2_PORT_HOPPING_RANGE ('$PH_RANGE'); ожидается формат start:end. Правила пропущены."
+    else
 
     # 1. Применяем NAT REDIRECT правила (runtime, идемпотентно)
     # IPv4
@@ -18448,6 +18457,7 @@ EOF_UFW6_PY2
         else
             sed -i '/^\*filter/i\# Port Hopping for Hysteria 2 - IPv6 (added by setup.sh)\n*nat\n:PREROUTING ACCEPT [0:0]\n# Hy2 Port Hopping\n-A PREROUTING -p udp --dport '"${PH_RANGE}"' -j REDIRECT --to-ports '"${HY2_PORT}"'\nCOMMIT\n' /etc/ufw/before6.rules
         fi
+    fi
     fi
 else
     # Очистка Port Hopping, если отключен (чистый стелс-режим)

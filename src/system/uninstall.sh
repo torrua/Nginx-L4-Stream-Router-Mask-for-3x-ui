@@ -718,16 +718,15 @@ setup_uninstall_command() {
 #!/usr/bin/env bash
 # Universal VPN stack uninstall runner
 set -e
-if [ -f "/root/uninstall.sh" ]; then
+if [ -f "/root/uninstall.sh" ] && [ ! -L "/root/uninstall.sh" ]; then
     exec bash "/root/uninstall.sh" "$@"
-elif [ -f "./uninstall.sh" ]; then
-    exec bash "./uninstall.sh" "$@"
-elif [ -f "/root/install.sh" ]; then
+elif [ -f "/root/install.sh" ] && [ ! -L "/root/install.sh" ]; then
     exec bash "/root/install.sh" --uninstall "$@"
-elif [ -f "/root/setup.sh" ]; then
+elif [ -f "/root/setup.sh" ] && [ ! -L "/root/setup.sh" ]; then
     exec bash "/root/setup.sh" --uninstall "$@"
 else
-    curl -sSL "https://raw.githubusercontent.com/torrua/Nginx-L4-Stream-Router-Mask-for-3x-ui/main/uninstall.sh" | bash -s -- "$@"
+    echo "[ERROR] Локальный uninstall.sh / setup.sh в /root не найден. Автозагрузка из сети отключена в целях безопасности." >&2
+    exit 1
 fi
 EOF_VPN_UNINSTALL
     chmod 755 "$bin_path" 2>/dev/null || true

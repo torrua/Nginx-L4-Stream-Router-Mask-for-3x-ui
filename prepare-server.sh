@@ -1767,6 +1767,7 @@ if [ "$KEYS_INSTALLED" = "true" ]; then
         cat >> "$SSH_DROPIN" <<EOF
 PasswordAuthentication no
 KbdInteractiveAuthentication no
+ChallengeResponseAuthentication no
 UsePAM yes
 EOF
         echo "Вход по паролю ОТКЛЮЧЕН. Используйте ключи для авторизации."

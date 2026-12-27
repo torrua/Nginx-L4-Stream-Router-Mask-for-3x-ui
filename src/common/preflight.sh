@@ -161,6 +161,7 @@ get_port_listener_info() {
 is_port_in_use() {
     local proto="$1"
     local port="$2"
+    [[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || return 1
     if command -v ss >/dev/null 2>&1; then
         local flag="-t"
         [ "$proto" = "udp" ] && flag="-u"
@@ -169,7 +170,7 @@ is_port_in_use() {
         local flag="-t"
         [ "$proto" = "udp" ] && flag="-u"
         netstat -l -n "$flag" 2>/dev/null | grep -qE ":${port}\b" && return 0
-    elif [ "$proto" = "tcp" ] && timeout 1 bash -c "</dev/tcp/127.0.0.1/$port" 2>/dev/null; then
+    elif [ "$proto" = "tcp" ] && timeout 1 bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$1"' _ "$port" 2>/dev/null; then
         return 0
     fi
     return 1

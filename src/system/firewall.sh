@@ -6,6 +6,11 @@ if is_true "${ENABLE_HY2:-0}" && \
    [ -n "${HY2_PORT:-}" ] && [ -n "${HY2_PORT_HOPPING_RANGE:-}" ]; then
 
     PH_RANGE="${HY2_PORT_HOPPING_RANGE}"
+    if [[ ! "$HY2_PORT" =~ ^[0-9]+$ ]] || [ "$HY2_PORT" -lt 1 ] || [ "$HY2_PORT" -gt 65535 ]; then
+        warn "Некорректный HY2_PORT ('$HY2_PORT'); правила Port Hopping пропущены."
+    elif [[ ! "$PH_RANGE" =~ ^[0-9]+:[0-9]+$ ]]; then
+        warn "Некорректный HY2_PORT_HOPPING_RANGE ('$PH_RANGE'); ожидается формат start:end. Правила пропущены."
+    else
 
     # 1. Применяем NAT REDIRECT правила (runtime, идемпотентно)
     # IPv4
@@ -117,6 +122,7 @@ EOF_UFW6_PY2
         else
             sed -i '/^\*filter/i\# Port Hopping for Hysteria 2 - IPv6 (added by setup.sh)\n*nat\n:PREROUTING ACCEPT [0:0]\n# Hy2 Port Hopping\n-A PREROUTING -p udp --dport '"${PH_RANGE}"' -j REDIRECT --to-ports '"${HY2_PORT}"'\nCOMMIT\n' /etc/ufw/before6.rules
         fi
+    fi
     fi
 else
     # Очистка Port Hopping, если отключен (чистый стелс-режим)

@@ -45,9 +45,8 @@ sanitize_debug_log() {
 get_log_export_target() {
     local cand
     for cand in "${SERVER_SETUP_LOG:-}" \
-                "/var/log/server-setup.log" \
-                "${TMPDIR:-/tmp}/server-setup.log"; do
-        if [ -n "$cand" ] && [ -f "$cand" ]; then
+                "/var/log/server-setup.log"; do
+        if [ -n "$cand" ] && [ -f "$cand" ] && [ ! -L "$cand" ]; then
             echo "$cand"
             return 0
         fi

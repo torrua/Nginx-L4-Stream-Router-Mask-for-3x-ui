@@ -1790,10 +1790,10 @@ resolve_mieru_config_path() {
 
 resolve_server_domain() {
     local dom="${PRIMARY_DOMAIN:-}"
-    if [ -z "$dom" ] && [ -f "/etc/server-setup.env" ]; then
+    if [ -z "$dom" ] && [ -f "/etc/server-setup.env" ] && [ ! -L "/etc/server-setup.env" ]; then
         dom="$(grep -E '^PRIMARY_DOMAIN=' /etc/server-setup.env 2>/dev/null | cut -d'=' -f2 | tr -d '"'\'' ' || true)"
     fi
-    if [ -z "$dom" ] && [ -f "server-setup.env" ]; then
+    if [ -z "$dom" ] && [ "${EUID:-$(id -u)}" -ne 0 ] && [ -f "server-setup.env" ] && [ ! -L "server-setup.env" ]; then
         dom="$(grep -E '^PRIMARY_DOMAIN=' server-setup.env 2>/dev/null | cut -d'=' -f2 | tr -d '"'\'' ' || true)"
     fi
     if [ -z "$dom" ] && [ -f "/root/mieru-client.json" ]; then
@@ -2375,9 +2375,9 @@ run_yabs_benchmark() {
         "$TEST_YABS_RUNNER" "$flags" 2>&1 | tee "$log_file"
     elif [ -n "$flags" ]; then
         # shellcheck disable=SC2086
-        curl -sL "$yabs_url" | bash -s -- $flags 2>&1 | tee "$log_file"
+        curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 "$yabs_url" | bash -s -- $flags 2>&1 | tee "$log_file"
     else
-        curl -sL "$yabs_url" | bash 2>&1 | tee "$log_file"
+        curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 "$yabs_url" | bash 2>&1 | tee "$log_file"
     fi
     local exit_code=${PIPESTATUS[0]:-$?}
 

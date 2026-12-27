@@ -52,9 +52,9 @@ run_yabs_benchmark() {
         "$TEST_YABS_RUNNER" "$flags" 2>&1 | tee "$log_file"
     elif [ -n "$flags" ]; then
         # shellcheck disable=SC2086
-        curl -sL "$yabs_url" | bash -s -- $flags 2>&1 | tee "$log_file"
+        curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 "$yabs_url" | bash -s -- $flags 2>&1 | tee "$log_file"
     else
-        curl -sL "$yabs_url" | bash 2>&1 | tee "$log_file"
+        curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 "$yabs_url" | bash 2>&1 | tee "$log_file"
     fi
     local exit_code=${PIPESTATUS[0]:-$?}
 

@@ -450,6 +450,9 @@ setup_wstunnel_service() {
     local ws_port="${WSTUNNEL_PORT:-8080}"
     local ws_prefix="${WSTUNNEL_PREFIX#/}"
     ws_prefix="${ws_prefix%/}"
+    [ -n "${WSTUNNEL_SECRET:-}" ] && ws_prefix="${ws_prefix}-${WSTUNNEL_SECRET}"
+    local ws_restrict="${WSTUNNEL_RESTRICT_TO:-127.0.0.1:${AWG_V3_PORT:-8443}}"
+    local ws_args="server --restrict-http-upgrade-path-prefix ${ws_prefix} --restrict-to ${ws_restrict} ws://127.0.0.1:${ws_port}"
 
     if is_openrc; then
         mkdir -p /etc/init.d /run/openrc 2>/dev/null || true
@@ -459,7 +462,7 @@ setup_wstunnel_service() {
 description="Wstunnel L7 WebSocket Tunnel Daemon"
 supervisor="supervise-daemon"
 command="${bin_dir}/wstunnel"
-command_args="server --restrict-http-upgrade-path-prefix ${ws_prefix} ws://127.0.0.1:${ws_port}"
+command_args="${ws_args}"
 pidfile="/run/\${RC_SVCNAME}.pid"
 respawn_delay=3
 respawn_max=5
@@ -478,7 +481,7 @@ After=network.target network-online.target
 
 [Service]
 Type=simple
-ExecStart=${bin_dir}/wstunnel server --restrict-http-upgrade-path-prefix ${ws_prefix} ws://127.0.0.1:${ws_port}
+ExecStart=${bin_dir}/wstunnel ${ws_args}
 Restart=always
 RestartSec=3s
 LimitNOFILE=65535
@@ -596,6 +599,16 @@ setup_naive_service() {
         fi
     done
 
+    local naive_acl_block=""
+    if is_true "${BLOCK_LAN:-1}"; then
+        naive_acl_block="    acl {
+      deny 127.0.0.0/8 ::1/128
+      deny 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 169.254.0.0/16
+      deny fc00::/7 fe80::/10
+      allow all
+    }"
+    fi
+
     cat << EOF > /etc/caddy/Caddyfile
 {
   order forward_proxy before reverse_proxy
@@ -612,6 +625,7 @@ setup_naive_service() {
     hide_ip
     hide_via
     probe_resistance
+${naive_acl_block}
   }
 
   file_server {
@@ -619,7 +633,9 @@ setup_naive_service() {
   }
 }
 EOF
+    chmod 600 /etc/caddy/Caddyfile 2>/dev/null || true
     cp -f /etc/caddy/Caddyfile /etc/naiveproxy/Caddyfile 2>/dev/null || true
+    chmod 600 /etc/naiveproxy/Caddyfile 2>/dev/null || true
 
     if is_openrc; then
         mkdir -p /etc/init.d /run/openrc 2>/dev/null || true

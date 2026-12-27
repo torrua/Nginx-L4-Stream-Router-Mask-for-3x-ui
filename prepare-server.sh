@@ -918,7 +918,6 @@ optimize_vps_storage() {
         fwupd-refresh.timer
         open-vm-tools
         networkd-dispatcher
-        unattended-upgrades
         ssh-transition-watcher
         sysstat
         sysstat-collect.timer
@@ -1753,8 +1752,10 @@ if [ -f /etc/ssh/sshd_config ]; then
 fi
 
 # Пишем конфигурацию в drop-in файл вместо изменения основного sshd_config
-SSH_DROPIN="/etc/ssh/sshd_config.d/99-hardening.conf"
+# Префикс 00-00 гарантирует приоритет над 50-cloud-init.conf (first-match-wins в OpenSSH)
+SSH_DROPIN="/etc/ssh/sshd_config.d/00-00-hardening.conf"
 mkdir -p /etc/ssh/sshd_config.d/
+rm -f /etc/ssh/sshd_config.d/99-hardening.conf
 
 cat > "$SSH_DROPIN" <<EOF
 # Настройки, созданные автоматическим скриптом
@@ -1812,11 +1813,9 @@ echo "Настраиваем порты (только IPv4)..."
 # SSH
 ufw allow "$SSH_PORT"/tcp comment '[vpn-stack] SSH'
 
-# Дополнительные TCP порты
+# Дополнительные TCP порты (панель 3X-UI и AWG Web закрыты за Nginx :443)
 ufw allow 80/tcp comment '[vpn-stack] HTTP'
 ufw allow 443/tcp comment '[vpn-stack] HTTPS'
-ufw allow 8443/tcp comment '[vpn-stack] AmneziaWG Web'
-ufw allow 10443/tcp comment '[vpn-stack] 3X-UI Panel'
 
 # Дополнительные UDP порты
 ufw allow 443/udp comment '[vpn-stack] Hysteria 2 / QUIC'

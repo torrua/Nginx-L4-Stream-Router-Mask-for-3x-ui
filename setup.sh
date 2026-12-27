@@ -4392,7 +4392,7 @@ run_uninstall() {
     fi
 
     # Очистка добавленных скриптом hardening-файлов
-    rm -f "${target_root}/etc/ssh/sshd_config.d/99-hardening.conf" 2>/dev/null || true
+    rm -f "${target_root}/etc/ssh/sshd_config.d/00-00-hardening.conf" "${target_root}/etc/ssh/sshd_config.d/99-hardening.conf" 2>/dev/null || true
     rm -f "${target_root}/usr/local/bin/ssh-port-watcher.sh" 2>/dev/null || true
 
     # Перезапуск SSH-службы
@@ -6909,7 +6909,7 @@ inspect_port_conflicts() {
         done
         if [ ${#conflicting_vhosts[@]} -gt 0 ]; then
             warn "Обнаружены существующие vhost с прямым слушанием порта 443: ${conflicting_vhosts[*]}"
-            warn "Nginx Stream роутер использует порт 443. Такие vhost должны быть адаптированы под сокет unix:/dev/shm/nginx-http.sock."
+            warn "Nginx Stream роутер использует порт 443. Такие vhost должны быть адаптированы под сокет unix:/run/nginx/nginx-http.sock."
         fi
 
         # 4. Проверка внутренних служебных портов стека
@@ -7896,7 +7896,8 @@ apply_ssh_configuration() {
 
     # 3. Drop-in конфигурация: ДВУХПОРТОВЫЙ РЕЖИМ при смене порта
     mkdir -p /etc/ssh/sshd_config.d/
-    local dropin_file="/etc/ssh/sshd_config.d/99-hardening.conf"
+    local dropin_file="/etc/ssh/sshd_config.d/00-00-hardening.conf"
+    rm -f /etc/ssh/sshd_config.d/99-hardening.conf 2>/dev/null || true
 
     # Формируем директивы портов
     local port_directives="Port ${target_port}"
@@ -8017,8 +8018,8 @@ while true; do
         logger -t ssh-watcher "Обнаружена подтвержденная аутентифицированная сессия на порт $TARGET_PORT! Финализация перехода и закрытие порта $ACTIVE_PORT..."
 
         # 1. Удаляем старый порт из drop-in sshd
-        if [ -f /etc/ssh/sshd_config.d/99-hardening.conf ]; then
-            sed -i "/^Port ${ACTIVE_PORT}$/d" /etc/ssh/sshd_config.d/99-hardening.conf 2>/dev/null || true
+        if [ -f /etc/ssh/sshd_config.d/00-00-hardening.conf ]; then
+            sed -i "/^Port ${ACTIVE_PORT}$/d" /etc/ssh/sshd_config.d/00-00-hardening.conf 2>/dev/null || true
         fi
         if command -v rc-service >/dev/null 2>&1; then
             rc-service sshd reload 2>/dev/null || rc-service sshd restart 2>/dev/null || true
@@ -8110,8 +8111,8 @@ finalize_ssh_transition() {
     log "Финализация перехода SSH: закрытие резервного порта ${active_port}..."
 
     # 1. Удаляем старый порт из drop-in конфигурации
-    if [ -f /etc/ssh/sshd_config.d/99-hardening.conf ]; then
-        sed -i "/^Port ${active_port}$/d" /etc/ssh/sshd_config.d/99-hardening.conf 2>/dev/null || true
+    if [ -f /etc/ssh/sshd_config.d/00-00-hardening.conf ]; then
+        sed -i "/^Port ${active_port}$/d" /etc/ssh/sshd_config.d/00-00-hardening.conf 2>/dev/null || true
     fi
 
     # 2. Обновляем базовый /etc/ssh/sshd_config
@@ -13827,6 +13828,13 @@ EOF_CRYPTO_PUB
         chmod 600 "$awg_dir/keys/"*
 
         # Сохраняем шаблон awg0.conf, только если его ещё нет
+        local awg_subnet="${AWG_SUBNET_CIDR:-10.8.0.0/24}"
+        local awg_post_up="iptables -I FORWARD -i %i -o ${def_iface} -j ACCEPT; iptables -I FORWARD -i ${def_iface} -o %i -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT; iptables -t nat -A POSTROUTING -s ${awg_subnet} -o ${def_iface} -j MASQUERADE; iptables -t mangle -A FORWARD -o %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240; iptables -t mangle -A FORWARD -i %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240"
+        local awg_post_down="iptables -D FORWARD -i %i -o ${def_iface} -j ACCEPT; iptables -D FORWARD -i ${def_iface} -o %i -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT; iptables -t nat -D POSTROUTING -s ${awg_subnet} -o ${def_iface} -j MASQUERADE; iptables -t mangle -D FORWARD -o %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240; iptables -t mangle -D FORWARD -i %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240"
+        if is_true "${BLOCK_LAN:-1}"; then
+            awg_post_up="iptables -I FORWARD -i %i -o %i -j DROP; iptables -I FORWARD -i %i -d 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,169.254.0.0/16 -j DROP; ${awg_post_up}"
+            awg_post_down="iptables -D FORWARD -i %i -o %i -j DROP; iptables -D FORWARD -i %i -d 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,169.254.0.0/16 -j DROP; ${awg_post_down}"
+        fi
         if [ ! -f /etc/amnezia/amneziawg/awg0.conf ]; then
             mkdir -p /etc/amnezia/amneziawg
             cat << EOF_AWG0 > /etc/amnezia/amneziawg/awg0.conf
@@ -13835,8 +13843,8 @@ Address = 10.8.0.1/24
 ListenPort = ${awg_port}
 PrivateKey = ${srv_priv}
 MTU = 1280
-PostUp = iptables -I FORWARD -i %i -j ACCEPT; iptables -t nat -A POSTROUTING -o ${def_iface} -j MASQUERADE; iptables -t mangle -A FORWARD -o %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240; iptables -t mangle -A FORWARD -i %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240
-PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -t nat -D POSTROUTING -o ${def_iface} -j MASQUERADE; iptables -t mangle -D FORWARD -o %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240; iptables -t mangle -D FORWARD -i %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240
+PostUp = ${awg_post_up}
+PostDown = ${awg_post_down}
 Jc = 4
 Jmin = 40
 Jmax = 70
@@ -13856,7 +13864,7 @@ EOF_AWG0
         else
             # Если конфиг уже был, проверяем наличие правил PostUp
             if ! grep -q "PostUp" /etc/amnezia/amneziawg/awg0.conf 2>/dev/null; then
-                sed -i "/PrivateKey =/a PostUp = iptables -I FORWARD -i %i -j ACCEPT; iptables -t nat -A POSTROUTING -o ${def_iface} -j MASQUERADE; iptables -t mangle -A FORWARD -o %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240; iptables -t mangle -A FORWARD -i %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240\\nPostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -t nat -D POSTROUTING -o ${def_iface} -j MASQUERADE; iptables -t mangle -D FORWARD -o %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240; iptables -t mangle -D FORWARD -i %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240" /etc/amnezia/amneziawg/awg0.conf 2>/dev/null || true
+                sed -i "\|PrivateKey =|a PostUp = ${awg_post_up}\\nPostDown = ${awg_post_down}" /etc/amnezia/amneziawg/awg0.conf 2>/dev/null || true
             fi
         fi
 
@@ -14387,6 +14395,9 @@ setup_wstunnel_service() {
     local ws_port="${WSTUNNEL_PORT:-8080}"
     local ws_prefix="${WSTUNNEL_PREFIX#/}"
     ws_prefix="${ws_prefix%/}"
+    [ -n "${WSTUNNEL_SECRET:-}" ] && ws_prefix="${ws_prefix}-${WSTUNNEL_SECRET}"
+    local ws_restrict="${WSTUNNEL_RESTRICT_TO:-127.0.0.1:${AWG_V3_PORT:-8443}}"
+    local ws_args="server --restrict-http-upgrade-path-prefix ${ws_prefix} --restrict-to ${ws_restrict} ws://127.0.0.1:${ws_port}"
 
     if is_openrc; then
         mkdir -p /etc/init.d /run/openrc 2>/dev/null || true
@@ -14396,7 +14407,7 @@ setup_wstunnel_service() {
 description="Wstunnel L7 WebSocket Tunnel Daemon"
 supervisor="supervise-daemon"
 command="${bin_dir}/wstunnel"
-command_args="server --restrict-http-upgrade-path-prefix ${ws_prefix} ws://127.0.0.1:${ws_port}"
+command_args="${ws_args}"
 pidfile="/run/\${RC_SVCNAME}.pid"
 respawn_delay=3
 respawn_max=5
@@ -14415,7 +14426,7 @@ After=network.target network-online.target
 
 [Service]
 Type=simple
-ExecStart=${bin_dir}/wstunnel server --restrict-http-upgrade-path-prefix ${ws_prefix} ws://127.0.0.1:${ws_port}
+ExecStart=${bin_dir}/wstunnel ${ws_args}
 Restart=always
 RestartSec=3s
 LimitNOFILE=65535
@@ -14533,6 +14544,16 @@ setup_naive_service() {
         fi
     done
 
+    local naive_acl_block=""
+    if is_true "${BLOCK_LAN:-1}"; then
+        naive_acl_block="    acl {
+      deny 127.0.0.0/8 ::1/128
+      deny 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 169.254.0.0/16
+      deny fc00::/7 fe80::/10
+      allow all
+    }"
+    fi
+
     cat << EOF > /etc/caddy/Caddyfile
 {
   order forward_proxy before reverse_proxy
@@ -14549,6 +14570,7 @@ setup_naive_service() {
     hide_ip
     hide_via
     probe_resistance
+${naive_acl_block}
   }
 
   file_server {
@@ -14556,7 +14578,9 @@ setup_naive_service() {
   }
 }
 EOF
+    chmod 600 /etc/caddy/Caddyfile 2>/dev/null || true
     cp -f /etc/caddy/Caddyfile /etc/naiveproxy/Caddyfile 2>/dev/null || true
+    chmod 600 /etc/naiveproxy/Caddyfile 2>/dev/null || true
 
     if is_openrc; then
         mkdir -p /etc/init.d /run/openrc 2>/dev/null || true
@@ -17105,6 +17129,8 @@ install_step_nginx_config() {
     if [ -z "${XHTTP_STREAM_PATH:-}" ]; then
         XHTTP_STREAM_PATH="/$(generate_secret_token | cut -c1-12)/"
     fi
+    mkdir -p /run/nginx 2>/dev/null || true
+    chmod 750 /run/nginx 2>/dev/null || true
     DECOY_MODE="${DECOY_MODE:-1}"
     DEFAULT_FALLBACK="${DEFAULT_FALLBACK:-panel_3xui}"
     PANEL_PORT="${PANEL_PORT:-10443}"
@@ -17160,6 +17186,7 @@ install_step_nginx_config() {
     if is_true "${ENABLE_WSTUNNEL:-0}" && [ -n "${WSTUNNEL_PREFIX:-}" ]; then
         wstunnel_clean_prefix="${WSTUNNEL_PREFIX#/}"
         wstunnel_clean_prefix="${wstunnel_clean_prefix%/}"
+        [ -n "${WSTUNNEL_SECRET:-}" ] && wstunnel_clean_prefix="${wstunnel_clean_prefix}-${WSTUNNEL_SECRET}"
         wstunnel_badbot_bypass="        ~^1:[01]:/${wstunnel_clean_prefix}/ 0;"$'\n'
     fi
 
@@ -17234,8 +17261,6 @@ ${HTTP2_HTTP_PARAMS}
     reset_timedout_connection on;
 
     real_ip_header proxy_protocol;
-    set_real_ip_from 127.0.0.1;
-    set_real_ip_from ::1;
     set_real_ip_from unix:;
 
     client_max_body_size 64m;
@@ -17299,7 +17324,7 @@ ${wstunnel_badbot_bypass}        ~^1:[01]:/dns-query 0;
         default 0;
     }
 
-    map "\$cookie_diag_key:\$arg_token" \$diag_auth {
+    map "\$cookie_diag_key:\$http_x_diag_token" \$diag_auth {
         default 0;
         ${DIAG_TOKEN:+"~^${DIAG_TOKEN}:" 1;}
         ${DIAG_TOKEN:+"~:${DIAG_TOKEN}\$" 1;}
@@ -17405,7 +17430,7 @@ for port in "${ALL_REALITY_PORTS[@]:-}"; do
         REALITY_UPSTREAMS+="
     upstream reality_backend_${port} {
         server 127.0.0.1:${port};
-        server unix:/dev/shm/nginx-http.sock backup;
+        server unix:/run/nginx/nginx-http.sock backup;
     }
 "
     fi
@@ -17429,9 +17454,9 @@ for vf in /etc/nginx/sites-enabled/* /etc/nginx/conf.d/*.conf; do
     esac
     if grep -Eq 'listen[[:space:]]+([^;]*:)?443' "$vf" 2>/dev/null; then
         if ! grep -q 'listen[[:space:]]+unix:' "$vf" 2>/dev/null; then
-            log "Адаптация vhost $b_name: перенос listen 443 на сокет unix:/dev/shm/nginx-http.sock..."
-            sed -i -E 's/listen[[:space:]]+([^;]*:)?443[[:space:]]*ssl[[:space:]]*([^;]*);/listen unix:\/dev\/shm\/nginx-http.sock ssl \2 proxy_protocol;/g' "$vf" 2>/dev/null || true
-            sed -i -E 's/listen[[:space:]]+([^;]*:)?443[[:space:]]*([^;]*);/listen unix:\/dev\/shm\/nginx-http.sock ssl \2 proxy_protocol;/g' "$vf" 2>/dev/null || true
+            log "Адаптация vhost $b_name: перенос listen 443 на сокет unix:/run/nginx/nginx-http.sock..."
+            sed -i -E 's/listen[[:space:]]+([^;]*:)?443[[:space:]]*ssl[[:space:]]*([^;]*);/listen unix:\/run\/nginx\/nginx-http.sock ssl \2 proxy_protocol;/g' "$vf" 2>/dev/null || true
+            sed -i -E 's/listen[[:space:]]+([^;]*:)?443[[:space:]]*([^;]*);/listen unix:\/run\/nginx\/nginx-http.sock ssl \2 proxy_protocol;/g' "$vf" 2>/dev/null || true
             sn_list=$(grep -E '^[[:space:]]*server_name[[:space:]]+' "$vf" 2>/dev/null | sed -E 's/^[[:space:]]*server_name[[:space:]]+([^;]+);/\1/' || true)
             for s_dom in $sn_list; do
                 if [ "$s_dom" != "_" ] && [[ ! "$STREAM_MAP_RULES" =~ "$s_dom" ]]; then
@@ -17450,7 +17475,7 @@ ${STREAM_MAP_RULES}    default                ${DEFAULT_FALLBACK};
 }
 
 upstream nginx_http_backend {
-    server unix:/dev/shm/nginx-http.sock;
+    server unix:/run/nginx/nginx-http.sock;
 }
 
 ${REALITY_UPSTREAMS}
@@ -17593,6 +17618,7 @@ WSTUNNEL_LOCATION_BLOCK=""
 if is_true "${ENABLE_WSTUNNEL:-0}" && [ -n "${WSTUNNEL_PREFIX:-}" ]; then
     wstunnel_clean_prefix="${WSTUNNEL_PREFIX#/}"
     wstunnel_clean_prefix="${wstunnel_clean_prefix%/}"
+    [ -n "${WSTUNNEL_SECRET:-}" ] && wstunnel_clean_prefix="${wstunnel_clean_prefix}-${WSTUNNEL_SECRET}"
     WSTUNNEL_LOCATION_BLOCK="
     # --- ЛОКАЦИЯ: WSTUNNEL (L7 WebSocket Tunnel) ---
     location ^~ /${wstunnel_clean_prefix}/ {
@@ -17658,7 +17684,7 @@ server {
 
 # HTTPS SSL-Reject сервер для перехвата невалидных SNI и сканеров по IP
 server {
-    listen unix:/dev/shm/nginx-http.sock ssl ${HTTP2_LISTEN_PARAM}default_server proxy_protocol;
+    listen unix:/run/nginx/nginx-http.sock ssl ${HTTP2_LISTEN_PARAM}default_server proxy_protocol;
     listen 127.0.0.1:$REALITY_FALLBACK_PORT ssl ${HTTP2_LISTEN_PARAM}default_server proxy_protocol;
     ${HTTP2_DIRECTIVE}
     server_name _;
@@ -17672,7 +17698,7 @@ server {
 
 # HTTPS Основной рабочий сервер (Главный домен)
 server {
-    listen unix:/dev/shm/nginx-http.sock ssl ${HTTP2_LISTEN_PARAM}proxy_protocol;
+    listen unix:/run/nginx/nginx-http.sock ssl ${HTTP2_LISTEN_PARAM}proxy_protocol;
     listen 127.0.0.1:$REALITY_FALLBACK_PORT ssl ${HTTP2_LISTEN_PARAM}proxy_protocol;
     ${HTTP2_DIRECTIVE}
     server_name $PRIMARY_DOMAIN;
@@ -17975,7 +18001,7 @@ for ((i=1; i<${#ALL_DOMAINS[@]}; i++)); do
     if [ "$ext_dom" != "$PRIMARY_DOMAIN" ] && [ "$ext_dom" != "${AGH_DOMAIN:-}" ] && [ -f "${SSL_BASE_DIR}/$ext_dom/fullchain.pem" ]; then
         cat << EOF > "/etc/nginx/conf.d/02-${ext_dom}.conf"
 server {
-    listen unix:/dev/shm/nginx-http.sock ssl ${HTTP2_LISTEN_PARAM}proxy_protocol;
+    listen unix:/run/nginx/nginx-http.sock ssl ${HTTP2_LISTEN_PARAM}proxy_protocol;
     listen 127.0.0.1:$REALITY_FALLBACK_PORT ssl ${HTTP2_LISTEN_PARAM}proxy_protocol;
     ${HTTP2_DIRECTIVE}
     server_name $ext_dom;
@@ -18266,7 +18292,7 @@ done
 upstream adguard_backend { server 127.0.0.1:${PORT_AGH_WEB:-3000}; keepalive 32; }
 
 server {
-    listen unix:/dev/shm/nginx-http.sock ssl ${HTTP2_LISTEN_PARAM}proxy_protocol;
+    listen unix:/run/nginx/nginx-http.sock ssl ${HTTP2_LISTEN_PARAM}proxy_protocol;
     listen 127.0.0.1:$REALITY_FALLBACK_PORT ssl ${HTTP2_LISTEN_PARAM}proxy_protocol;
     ${HTTP2_DIRECTIVE}
     server_name $AGH_DOMAIN;

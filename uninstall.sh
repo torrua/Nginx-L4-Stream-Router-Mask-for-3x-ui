@@ -1854,7 +1854,7 @@ run_uninstall() {
     fi
 
     # Очистка добавленных скриптом hardening-файлов
-    rm -f "${target_root}/etc/ssh/sshd_config.d/99-hardening.conf" 2>/dev/null || true
+    rm -f "${target_root}/etc/ssh/sshd_config.d/00-00-hardening.conf" "${target_root}/etc/ssh/sshd_config.d/99-hardening.conf" 2>/dev/null || true
     rm -f "${target_root}/usr/local/bin/ssh-port-watcher.sh" 2>/dev/null || true
 
     # Перезапуск SSH-службы

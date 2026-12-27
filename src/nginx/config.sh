@@ -28,6 +28,8 @@
     if [ -z "${XHTTP_STREAM_PATH:-}" ]; then
         XHTTP_STREAM_PATH="/$(generate_secret_token | cut -c1-12)/"
     fi
+    mkdir -p /run/nginx 2>/dev/null || true
+    chmod 750 /run/nginx 2>/dev/null || true
     DECOY_MODE="${DECOY_MODE:-1}"
     DEFAULT_FALLBACK="${DEFAULT_FALLBACK:-panel_3xui}"
     PANEL_PORT="${PANEL_PORT:-10443}"
@@ -83,6 +85,7 @@
     if is_true "${ENABLE_WSTUNNEL:-0}" && [ -n "${WSTUNNEL_PREFIX:-}" ]; then
         wstunnel_clean_prefix="${WSTUNNEL_PREFIX#/}"
         wstunnel_clean_prefix="${wstunnel_clean_prefix%/}"
+        [ -n "${WSTUNNEL_SECRET:-}" ] && wstunnel_clean_prefix="${wstunnel_clean_prefix}-${WSTUNNEL_SECRET}"
         wstunnel_badbot_bypass="        ~^1:[01]:/${wstunnel_clean_prefix}/ 0;"$'\n'
     fi
 
@@ -157,8 +160,6 @@ ${HTTP2_HTTP_PARAMS}
     reset_timedout_connection on;
 
     real_ip_header proxy_protocol;
-    set_real_ip_from 127.0.0.1;
-    set_real_ip_from ::1;
     set_real_ip_from unix:;
 
     client_max_body_size 64m;
@@ -222,7 +223,7 @@ ${wstunnel_badbot_bypass}        ~^1:[01]:/dns-query 0;
         default 0;
     }
 
-    map "\$cookie_diag_key:\$arg_token" \$diag_auth {
+    map "\$cookie_diag_key:\$http_x_diag_token" \$diag_auth {
         default 0;
         ${DIAG_TOKEN:+"~^${DIAG_TOKEN}:" 1;}
         ${DIAG_TOKEN:+"~:${DIAG_TOKEN}\$" 1;}
@@ -328,7 +329,7 @@ for port in "${ALL_REALITY_PORTS[@]:-}"; do
         REALITY_UPSTREAMS+="
     upstream reality_backend_${port} {
         server 127.0.0.1:${port};
-        server unix:/dev/shm/nginx-http.sock backup;
+        server unix:/run/nginx/nginx-http.sock backup;
     }
 "
     fi
@@ -352,9 +353,9 @@ for vf in /etc/nginx/sites-enabled/* /etc/nginx/conf.d/*.conf; do
     esac
     if grep -Eq 'listen[[:space:]]+([^;]*:)?443' "$vf" 2>/dev/null; then
         if ! grep -q 'listen[[:space:]]+unix:' "$vf" 2>/dev/null; then
-            log "Адаптация vhost $b_name: перенос listen 443 на сокет unix:/dev/shm/nginx-http.sock..."
-            sed -i -E 's/listen[[:space:]]+([^;]*:)?443[[:space:]]*ssl[[:space:]]*([^;]*);/listen unix:\/dev\/shm\/nginx-http.sock ssl \2 proxy_protocol;/g' "$vf" 2>/dev/null || true
-            sed -i -E 's/listen[[:space:]]+([^;]*:)?443[[:space:]]*([^;]*);/listen unix:\/dev\/shm\/nginx-http.sock ssl \2 proxy_protocol;/g' "$vf" 2>/dev/null || true
+            log "Адаптация vhost $b_name: перенос listen 443 на сокет unix:/run/nginx/nginx-http.sock..."
+            sed -i -E 's/listen[[:space:]]+([^;]*:)?443[[:space:]]*ssl[[:space:]]*([^;]*);/listen unix:\/run\/nginx\/nginx-http.sock ssl \2 proxy_protocol;/g' "$vf" 2>/dev/null || true
+            sed -i -E 's/listen[[:space:]]+([^;]*:)?443[[:space:]]*([^;]*);/listen unix:\/run\/nginx\/nginx-http.sock ssl \2 proxy_protocol;/g' "$vf" 2>/dev/null || true
             sn_list=$(grep -E '^[[:space:]]*server_name[[:space:]]+' "$vf" 2>/dev/null | sed -E 's/^[[:space:]]*server_name[[:space:]]+([^;]+);/\1/' || true)
             for s_dom in $sn_list; do
                 if [ "$s_dom" != "_" ] && [[ ! "$STREAM_MAP_RULES" =~ "$s_dom" ]]; then
@@ -373,7 +374,7 @@ ${STREAM_MAP_RULES}    default                ${DEFAULT_FALLBACK};
 }
 
 upstream nginx_http_backend {
-    server unix:/dev/shm/nginx-http.sock;
+    server unix:/run/nginx/nginx-http.sock;
 }
 
 ${REALITY_UPSTREAMS}
@@ -516,6 +517,7 @@ WSTUNNEL_LOCATION_BLOCK=""
 if is_true "${ENABLE_WSTUNNEL:-0}" && [ -n "${WSTUNNEL_PREFIX:-}" ]; then
     wstunnel_clean_prefix="${WSTUNNEL_PREFIX#/}"
     wstunnel_clean_prefix="${wstunnel_clean_prefix%/}"
+    [ -n "${WSTUNNEL_SECRET:-}" ] && wstunnel_clean_prefix="${wstunnel_clean_prefix}-${WSTUNNEL_SECRET}"
     WSTUNNEL_LOCATION_BLOCK="
     # --- ЛОКАЦИЯ: WSTUNNEL (L7 WebSocket Tunnel) ---
     location ^~ /${wstunnel_clean_prefix}/ {
@@ -581,7 +583,7 @@ server {
 
 # HTTPS SSL-Reject сервер для перехвата невалидных SNI и сканеров по IP
 server {
-    listen unix:/dev/shm/nginx-http.sock ssl ${HTTP2_LISTEN_PARAM}default_server proxy_protocol;
+    listen unix:/run/nginx/nginx-http.sock ssl ${HTTP2_LISTEN_PARAM}default_server proxy_protocol;
     listen 127.0.0.1:$REALITY_FALLBACK_PORT ssl ${HTTP2_LISTEN_PARAM}default_server proxy_protocol;
     ${HTTP2_DIRECTIVE}
     server_name _;
@@ -595,7 +597,7 @@ server {
 
 # HTTPS Основной рабочий сервер (Главный домен)
 server {
-    listen unix:/dev/shm/nginx-http.sock ssl ${HTTP2_LISTEN_PARAM}proxy_protocol;
+    listen unix:/run/nginx/nginx-http.sock ssl ${HTTP2_LISTEN_PARAM}proxy_protocol;
     listen 127.0.0.1:$REALITY_FALLBACK_PORT ssl ${HTTP2_LISTEN_PARAM}proxy_protocol;
     ${HTTP2_DIRECTIVE}
     server_name $PRIMARY_DOMAIN;
@@ -898,7 +900,7 @@ for ((i=1; i<${#ALL_DOMAINS[@]}; i++)); do
     if [ "$ext_dom" != "$PRIMARY_DOMAIN" ] && [ "$ext_dom" != "${AGH_DOMAIN:-}" ] && [ -f "${SSL_BASE_DIR}/$ext_dom/fullchain.pem" ]; then
         cat << EOF > "/etc/nginx/conf.d/02-${ext_dom}.conf"
 server {
-    listen unix:/dev/shm/nginx-http.sock ssl ${HTTP2_LISTEN_PARAM}proxy_protocol;
+    listen unix:/run/nginx/nginx-http.sock ssl ${HTTP2_LISTEN_PARAM}proxy_protocol;
     listen 127.0.0.1:$REALITY_FALLBACK_PORT ssl ${HTTP2_LISTEN_PARAM}proxy_protocol;
     ${HTTP2_DIRECTIVE}
     server_name $ext_dom;
@@ -1189,7 +1191,7 @@ done
 upstream adguard_backend { server 127.0.0.1:${PORT_AGH_WEB:-3000}; keepalive 32; }
 
 server {
-    listen unix:/dev/shm/nginx-http.sock ssl ${HTTP2_LISTEN_PARAM}proxy_protocol;
+    listen unix:/run/nginx/nginx-http.sock ssl ${HTTP2_LISTEN_PARAM}proxy_protocol;
     listen 127.0.0.1:$REALITY_FALLBACK_PORT ssl ${HTTP2_LISTEN_PARAM}proxy_protocol;
     ${HTTP2_DIRECTIVE}
     server_name $AGH_DOMAIN;

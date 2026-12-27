@@ -266,7 +266,7 @@ inspect_port_conflicts() {
         done
         if [ ${#conflicting_vhosts[@]} -gt 0 ]; then
             warn "Обнаружены существующие vhost с прямым слушанием порта 443: ${conflicting_vhosts[*]}"
-            warn "Nginx Stream роутер использует порт 443. Такие vhost должны быть адаптированы под сокет unix:/dev/shm/nginx-http.sock."
+            warn "Nginx Stream роутер использует порт 443. Такие vhost должны быть адаптированы под сокет unix:/run/nginx/nginx-http.sock."
         fi
 
         # 4. Проверка внутренних служебных портов стека

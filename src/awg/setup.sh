@@ -429,6 +429,13 @@ EOF_CRYPTO_PUB
         chmod 600 "$awg_dir/keys/"*
 
         # Сохраняем шаблон awg0.conf, только если его ещё нет
+        local awg_subnet="${AWG_SUBNET_CIDR:-10.8.0.0/24}"
+        local awg_post_up="iptables -I FORWARD -i %i -o ${def_iface} -j ACCEPT; iptables -I FORWARD -i ${def_iface} -o %i -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT; iptables -t nat -A POSTROUTING -s ${awg_subnet} -o ${def_iface} -j MASQUERADE; iptables -t mangle -A FORWARD -o %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240; iptables -t mangle -A FORWARD -i %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240"
+        local awg_post_down="iptables -D FORWARD -i %i -o ${def_iface} -j ACCEPT; iptables -D FORWARD -i ${def_iface} -o %i -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT; iptables -t nat -D POSTROUTING -s ${awg_subnet} -o ${def_iface} -j MASQUERADE; iptables -t mangle -D FORWARD -o %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240; iptables -t mangle -D FORWARD -i %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240"
+        if is_true "${BLOCK_LAN:-1}"; then
+            awg_post_up="iptables -I FORWARD -i %i -o %i -j DROP; iptables -I FORWARD -i %i -d 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,169.254.0.0/16 -j DROP; ${awg_post_up}"
+            awg_post_down="iptables -D FORWARD -i %i -o %i -j DROP; iptables -D FORWARD -i %i -d 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,169.254.0.0/16 -j DROP; ${awg_post_down}"
+        fi
         if [ ! -f /etc/amnezia/amneziawg/awg0.conf ]; then
             mkdir -p /etc/amnezia/amneziawg
             cat << EOF_AWG0 > /etc/amnezia/amneziawg/awg0.conf
@@ -437,8 +444,8 @@ Address = 10.8.0.1/24
 ListenPort = ${awg_port}
 PrivateKey = ${srv_priv}
 MTU = 1280
-PostUp = iptables -I FORWARD -i %i -j ACCEPT; iptables -t nat -A POSTROUTING -o ${def_iface} -j MASQUERADE; iptables -t mangle -A FORWARD -o %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240; iptables -t mangle -A FORWARD -i %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240
-PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -t nat -D POSTROUTING -o ${def_iface} -j MASQUERADE; iptables -t mangle -D FORWARD -o %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240; iptables -t mangle -D FORWARD -i %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240
+PostUp = ${awg_post_up}
+PostDown = ${awg_post_down}
 Jc = 4
 Jmin = 40
 Jmax = 70
@@ -458,7 +465,7 @@ EOF_AWG0
         else
             # Если конфиг уже был, проверяем наличие правил PostUp
             if ! grep -q "PostUp" /etc/amnezia/amneziawg/awg0.conf 2>/dev/null; then
-                sed -i "/PrivateKey =/a PostUp = iptables -I FORWARD -i %i -j ACCEPT; iptables -t nat -A POSTROUTING -o ${def_iface} -j MASQUERADE; iptables -t mangle -A FORWARD -o %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240; iptables -t mangle -A FORWARD -i %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240\\nPostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -t nat -D POSTROUTING -o ${def_iface} -j MASQUERADE; iptables -t mangle -D FORWARD -o %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240; iptables -t mangle -D FORWARD -i %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240" /etc/amnezia/amneziawg/awg0.conf 2>/dev/null || true
+                sed -i "\|PrivateKey =|a PostUp = ${awg_post_up}\\nPostDown = ${awg_post_down}" /etc/amnezia/amneziawg/awg0.conf 2>/dev/null || true
             fi
         fi
 

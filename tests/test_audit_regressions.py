@@ -1043,7 +1043,7 @@ class TestExtraProtocolsInbounds(unittest.TestCase):
         self.assertIn("apply_ssh_configuration()", sec_content)
         self.assertIn("apply_fail2ban_configuration()", sec_content)
         self.assertIn("backend = systemd", sec_content)
-        self.assertIn("99-hardening.conf", sec_content)
+        self.assertIn("00-00-hardening.conf", sec_content)
 
         wizard_path = Path("src/tui/wizard.sh")
         wizard_content = wizard_path.read_text(encoding="utf-8")
@@ -1106,7 +1106,7 @@ verify_ssh_local_port(){ return 0; }
 apply_ssh_configuration 2222 22 "y"
 
 echo "=== DROPIN DUAL PORT ==="
-cat "$MOCK_ROOT/etc/ssh/sshd_config.d/99-hardening.conf"
+cat "$MOCK_ROOT/etc/ssh/sshd_config.d/00-00-hardening.conf"
 
 # 4. Deploy watcher
 deploy_ssh_transition_watcher 2222 22 24
@@ -1118,7 +1118,7 @@ grep "ExecStart=" "$MOCK_ROOT/etc/systemd/system/ssh-transition-watcher.service"
 # 5. Finalize transition
 finalize_ssh_transition 2222 22
 echo "=== DROPIN FINALIZED ==="
-cat "$MOCK_ROOT/etc/ssh/sshd_config.d/99-hardening.conf"
+cat "$MOCK_ROOT/etc/ssh/sshd_config.d/00-00-hardening.conf"
 
 rm -rf "$MOCK_ROOT"
 """)
@@ -1646,8 +1646,8 @@ rm -f "$cache_file"
             self.assertIsNotNone(m, f"upstream reality_backend_${{port}} must be defined in {name}")
             body = m.group(1)
             self.assertIn("server 127.0.0.1:${port};", body, f"Primary backend missing in {name}")
-            self.assertIn("server unix:/dev/shm/nginx-http.sock backup;", body,
-                          f"Failover socket 'server unix:/dev/shm/nginx-http.sock backup;' must be present in {name}")
+            self.assertIn("server unix:/run/nginx/nginx-http.sock backup;", body,
+                          f"Failover socket 'server unix:/run/nginx/nginx-http.sock backup;' must be present in {name}")
 
     def test_xhttp_reconcile_legacy_client_without_encryption_synchronizes_with_inbound(self):
         """Verify that a legacy client without encryption field gets the preserved inbound encryption key (preventing desync)."""
@@ -1918,7 +1918,7 @@ done
     def test_nginx_reject_server_has_http2_listen_parity(self):
         """Verify that SSL reject default_server has HTTP2_LISTEN_PARAM to prevent protocol options redefined warning."""
         config_sh = (ROOT / "src/nginx/config.sh").read_text(encoding="utf-8")
-        self.assertIn('listen unix:/dev/shm/nginx-http.sock ssl ${HTTP2_LISTEN_PARAM}default_server proxy_protocol;', config_sh)
+        self.assertIn('listen unix:/run/nginx/nginx-http.sock ssl ${HTTP2_LISTEN_PARAM}default_server proxy_protocol;', config_sh)
         self.assertIn('listen 127.0.0.1:$REALITY_FALLBACK_PORT ssl ${HTTP2_LISTEN_PARAM}default_server proxy_protocol;', config_sh)
 
     def test_ufw_comments_contain_no_single_quotes(self):
@@ -2073,7 +2073,7 @@ done
         self.assertIn('vpn-diagnostics.service', setup_sh)
 
         # 3. Nginx auth map accepts both cookie and URL query token
-        self.assertIn('map "\\$cookie_diag_key:\\$arg_token" \\$diag_auth', nginx_sh)
+        self.assertIn('map "\\$cookie_diag_key:\\$http_x_diag_token" \\$diag_auth', nginx_sh)
         self.assertIn('"~^${DIAG_TOKEN}:" 1;', nginx_sh)
         self.assertIn('"~:${DIAG_TOKEN}\\$" 1;', nginx_sh)
 

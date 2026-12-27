@@ -63,7 +63,6 @@ optimize_vps_storage() {
         fwupd-refresh.timer
         open-vm-tools
         networkd-dispatcher
-        unattended-upgrades
         ssh-transition-watcher
         sysstat
         sysstat-collect.timer

@@ -233,7 +233,8 @@ apply_ssh_configuration() {
 
     # 3. Drop-in конфигурация: ДВУХПОРТОВЫЙ РЕЖИМ при смене порта
     mkdir -p /etc/ssh/sshd_config.d/
-    local dropin_file="/etc/ssh/sshd_config.d/99-hardening.conf"
+    local dropin_file="/etc/ssh/sshd_config.d/00-00-hardening.conf"
+    rm -f /etc/ssh/sshd_config.d/99-hardening.conf 2>/dev/null || true
 
     # Формируем директивы портов
     local port_directives="Port ${target_port}"
@@ -354,8 +355,8 @@ while true; do
         logger -t ssh-watcher "Обнаружена подтвержденная аутентифицированная сессия на порт $TARGET_PORT! Финализация перехода и закрытие порта $ACTIVE_PORT..."
 
         # 1. Удаляем старый порт из drop-in sshd
-        if [ -f /etc/ssh/sshd_config.d/99-hardening.conf ]; then
-            sed -i "/^Port ${ACTIVE_PORT}$/d" /etc/ssh/sshd_config.d/99-hardening.conf 2>/dev/null || true
+        if [ -f /etc/ssh/sshd_config.d/00-00-hardening.conf ]; then
+            sed -i "/^Port ${ACTIVE_PORT}$/d" /etc/ssh/sshd_config.d/00-00-hardening.conf 2>/dev/null || true
         fi
         if command -v rc-service >/dev/null 2>&1; then
             rc-service sshd reload 2>/dev/null || rc-service sshd restart 2>/dev/null || true
@@ -447,8 +448,8 @@ finalize_ssh_transition() {
     log "Финализация перехода SSH: закрытие резервного порта ${active_port}..."
 
     # 1. Удаляем старый порт из drop-in конфигурации
-    if [ -f /etc/ssh/sshd_config.d/99-hardening.conf ]; then
-        sed -i "/^Port ${active_port}$/d" /etc/ssh/sshd_config.d/99-hardening.conf 2>/dev/null || true
+    if [ -f /etc/ssh/sshd_config.d/00-00-hardening.conf ]; then
+        sed -i "/^Port ${active_port}$/d" /etc/ssh/sshd_config.d/00-00-hardening.conf 2>/dev/null || true
     fi
 
     # 2. Обновляем базовый /etc/ssh/sshd_config

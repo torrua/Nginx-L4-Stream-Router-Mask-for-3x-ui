@@ -96,7 +96,7 @@ ${STREAM_MAP_RULES}    default                ${DEFAULT_FALLBACK};
 }
 
 upstream nginx_http_backend {
-    server unix:/dev/shm/nginx-http.sock;
+    server unix:/run/nginx/nginx-http.sock;
 }
 
 ${REALITY_UPSTREAMS}
@@ -375,7 +375,7 @@ rm -rf "$MOCK_ROOT"
 """)
         self.assertEqual(res.returncode, 0, f"Script failed: {res.stderr}")
         content = res.stdout
-        self.assertIn("wstunnel server --restrict-http-upgrade-path-prefix custom-ws ws://127.0.0.1:8080", content)
+        self.assertIn("wstunnel server --restrict-http-upgrade-path-prefix custom-ws --restrict-to 127.0.0.1:8443 ws://127.0.0.1:8080", content)
 
     def test_setup_shadowtls_service_real_invocation(self):
         """Invoke setup_shadowtls_service from src/installer/steps.sh and inspect generated unit."""

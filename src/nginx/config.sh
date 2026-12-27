@@ -563,6 +563,22 @@ server {
     error_page 400 403 404 405 =404 /dev/null;
 }
 
+# Локальная HTTP-заглушка для masquerade Hysteria 2 (без ACME-обработчика)
+server {
+    listen 127.0.0.1:8088;
+    server_name _;
+    root ${WEBROOT};
+    index index.html;
+    server_tokens off;
+    access_log off;
+
+    location / {
+        try_files \$uri \$uri/ /index.html =404;
+    }
+
+    error_page 400 403 404 405 =404 /404.html;
+}
+
 # HTTPS SSL-Reject сервер для перехвата невалидных SNI и сканеров по IP
 server {
     listen unix:/dev/shm/nginx-http.sock ssl ${HTTP2_LISTEN_PARAM}default_server proxy_protocol;

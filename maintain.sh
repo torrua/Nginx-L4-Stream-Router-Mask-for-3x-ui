@@ -5783,7 +5783,9 @@ x_str = {
     "xhttpSettings": {
         "path": f"/{xhttp_path.strip('/')}/", "host": vless_target_dom, "mode": "auto",
         "noSSEHeader": True,
-        "xPaddingBytes": "100-500", "xPaddingObfsMode": True, "xPaddingKey": "",
+        "xPaddingBytes": "100-500", "xPaddingObfsMode": True,
+        "xPaddingPlacement": "header", "xPaddingHeader": "X-Amz-Meta-Trace",
+        "xPaddingMethod": "tokenish", "xPaddingKey": "X-Amz-Meta-Trace",
         "xmux": {
             "maxConcurrency": "0",
             "maxConnections": "1-3",
@@ -5832,7 +5834,7 @@ if enable_hy2:
         hy2_has_cert = True
 
     h_set = {"clients": [{"id": unified_hy2_pass, "auth": unified_hy2_pass, "password": unified_hy2_pass, "email": unified_email, "subId": unified_sub_id, "enable": True}], "version": 2}
-    _hy2_settings = {"version": 2, "udpIdleTimeout": 60, "masquerade": {"type": "proxy", "url": "http://127.0.0.1:80"}}
+    _hy2_settings = {"version": 2, "udpIdleTimeout": 60, "masquerade": {"type": "proxy", "url": "http://127.0.0.1:8088"}}
     _hy2_obfs_pw = os.environ.get("HYSTERIA2_OBFS_PASSWORD", "").strip()
     if _hy2_obfs_pw:
         _hy2_settings["obfs"] = {"type": "salamander", "password": _hy2_obfs_pw}

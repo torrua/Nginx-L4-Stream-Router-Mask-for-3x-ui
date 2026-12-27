@@ -36,6 +36,16 @@ DEFAULT_CANDIDATES = [
     "aws.amazon.com:443",
 ]
 
+# Neutral foreign B2B/video-conferencing fallback targets (inspired by upstream v4.4.0)
+B2B_FALLBACK_CANDIDATES = [
+    "www.tixeo.com:443",
+    "meet.opentalk.eu:443",
+    "kmeet.infomaniak.com:443",
+    "app.alfaview.com:443",
+]
+
+MAX_LEAF_CERT_BYTES = 7500
+
 NOISY_SUBDOMAIN_RE = re.compile(
     r"(?:^|[.-])(qa|test|dev|stage|stg|internal|corp|intranet|admin|preview|author|sandbox|demo|origin-test)(?:[.-]|$)",
     re.IGNORECASE,
@@ -294,6 +304,7 @@ class RealityTargetProbe:
             "x25519": False,
             "curveID": "",
             "certValid": False,
+            "certSizeBytes": 0,
             "certSubject": "",
             "certIssuer": "",
             "notAfter": "",
@@ -375,10 +386,14 @@ class RealityTargetProbe:
                         if len(item) == 2 and item[0] == "DNS":
                             raw_sans.append(item[1])
 
-                    # Also extract from DER bytes for completeness
+                    # Also extract from DER bytes for completeness and enforce leaf cert size limit
                     try:
                         der_bytes = ssock.getpeercert(binary_form=True)
                         if der_bytes:
+                            result["certSizeBytes"] = len(der_bytes)
+                            if len(der_bytes) > MAX_LEAF_CERT_BYTES:
+                                result["certValid"] = False
+                                result["reason"] = f"Leaf cert too large ({len(der_bytes)}B > {MAX_LEAF_CERT_BYTES}B)"
                             der_sans = parse_der_san(der_bytes)
                             for ds in der_sans:
                                 if ds not in raw_sans:

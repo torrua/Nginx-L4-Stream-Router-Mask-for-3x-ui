@@ -17640,6 +17640,22 @@ server {
     error_page 400 403 404 405 =404 /dev/null;
 }
 
+# Локальная HTTP-заглушка для masquerade Hysteria 2 (без ACME-обработчика)
+server {
+    listen 127.0.0.1:8088;
+    server_name _;
+    root ${WEBROOT};
+    index index.html;
+    server_tokens off;
+    access_log off;
+
+    location / {
+        try_files \$uri \$uri/ /index.html =404;
+    }
+
+    error_page 400 403 404 405 =404 /404.html;
+}
+
 # HTTPS SSL-Reject сервер для перехвата невалидных SNI и сканеров по IP
 server {
     listen unix:/dev/shm/nginx-http.sock ssl ${HTTP2_LISTEN_PARAM}default_server proxy_protocol;
@@ -23632,7 +23648,9 @@ x_str = {
     "xhttpSettings": {
         "path": f"/{xhttp_path.strip('/')}/", "host": vless_target_dom, "mode": "auto",
         "noSSEHeader": True,
-        "xPaddingBytes": "100-500", "xPaddingObfsMode": True, "xPaddingKey": "",
+        "xPaddingBytes": "100-500", "xPaddingObfsMode": True,
+        "xPaddingPlacement": "header", "xPaddingHeader": "X-Amz-Meta-Trace",
+        "xPaddingMethod": "tokenish", "xPaddingKey": "X-Amz-Meta-Trace",
         "xmux": {
             "maxConcurrency": "0",
             "maxConnections": "1-3",
@@ -23681,7 +23699,7 @@ if enable_hy2:
         hy2_has_cert = True
 
     h_set = {"clients": [{"id": unified_hy2_pass, "auth": unified_hy2_pass, "password": unified_hy2_pass, "email": unified_email, "subId": unified_sub_id, "enable": True}], "version": 2}
-    _hy2_settings = {"version": 2, "udpIdleTimeout": 60, "masquerade": {"type": "proxy", "url": "http://127.0.0.1:80"}}
+    _hy2_settings = {"version": 2, "udpIdleTimeout": 60, "masquerade": {"type": "proxy", "url": "http://127.0.0.1:8088"}}
     _hy2_obfs_pw = os.environ.get("HYSTERIA2_OBFS_PASSWORD", "").strip()
     if _hy2_obfs_pw:
         _hy2_settings["obfs"] = {"type": "salamander", "password": _hy2_obfs_pw}
@@ -26284,6 +26302,16 @@ DEFAULT_CANDIDATES = [
     "aws.amazon.com:443",
 ]
 
+# Neutral foreign B2B/video-conferencing fallback targets (inspired by upstream v4.4.0)
+B2B_FALLBACK_CANDIDATES = [
+    "www.tixeo.com:443",
+    "meet.opentalk.eu:443",
+    "kmeet.infomaniak.com:443",
+    "app.alfaview.com:443",
+]
+
+MAX_LEAF_CERT_BYTES = 7500
+
 NOISY_SUBDOMAIN_RE = re.compile(
     r"(?:^|[.-])(qa|test|dev|stage|stg|internal|corp|intranet|admin|preview|author|sandbox|demo|origin-test)(?:[.-]|$)",
     re.IGNORECASE,
@@ -26542,6 +26570,7 @@ class RealityTargetProbe:
             "x25519": False,
             "curveID": "",
             "certValid": False,
+            "certSizeBytes": 0,
             "certSubject": "",
             "certIssuer": "",
             "notAfter": "",
@@ -26623,10 +26652,14 @@ class RealityTargetProbe:
                         if len(item) == 2 and item[0] == "DNS":
                             raw_sans.append(item[1])
 
-                    # Also extract from DER bytes for completeness
+                    # Also extract from DER bytes for completeness and enforce leaf cert size limit
                     try:
                         der_bytes = ssock.getpeercert(binary_form=True)
                         if der_bytes:
+                            result["certSizeBytes"] = len(der_bytes)
+                            if len(der_bytes) > MAX_LEAF_CERT_BYTES:
+                                result["certValid"] = False
+                                result["reason"] = f"Leaf cert too large ({len(der_bytes)}B > {MAX_LEAF_CERT_BYTES}B)"
                             der_sans = parse_der_san(der_bytes)
                             for ds in der_sans:
                                 if ds not in raw_sans:

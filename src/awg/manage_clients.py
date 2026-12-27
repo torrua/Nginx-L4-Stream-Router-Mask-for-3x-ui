@@ -532,7 +532,7 @@ def get_server_pubkey():
     if m:
         priv = m.group(1)
         if EXEC_MODE == "container" and CONTAINER:
-            stdout, _, rc = run_cmd(f"docker exec -i {CONTAINER} awg pubkey 2>/dev/null || echo '{priv}' | wg pubkey 2>/dev/null", input_data=priv)
+            stdout, _, rc = run_cmd(f"docker exec -i {shlex.quote(CONTAINER)} awg pubkey 2>/dev/null || wg pubkey 2>/dev/null", input_data=priv)
         else:
             stdout, _, rc = run_cmd("awg pubkey 2>/dev/null || wg pubkey 2>/dev/null", input_data=priv)
         if rc == 0 and stdout:
@@ -564,12 +564,15 @@ def get_server_psk():
 
 def load_clients_table():
     txt = read_backend_file(get_clients_table_path())
-    if txt:
-        try:
-            return json.loads(txt)
-        except Exception:
-            return []
-    return []
+    if not txt or not txt.strip():
+        return []
+    try:
+        data = json.loads(txt)
+    except Exception as exc:
+        raise RuntimeError(f"Corrupt clientsTable.json ({get_clients_table_path()}): {exc}") from exc
+    if not isinstance(data, list):
+        raise RuntimeError(f"Invalid clientsTable.json format: expected list, got {type(data).__name__}")
+    return data
 
 def save_clients_table(table):
     target = get_clients_table_path()

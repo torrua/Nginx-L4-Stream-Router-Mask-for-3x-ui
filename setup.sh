@@ -356,10 +356,27 @@ acquire_stack_lock() {
     local lock_dir="${lock_path%/*}"
     [ -d "$lock_dir" ] || mkdir -p "$lock_dir" 2>/dev/null || true
 
-    # Security check: lock file must NOT be a symlink (T07.C07)
+    # Security check: lock file must NOT be a symlink or owned by another user (T07.C07)
     if [ -L "$lock_path" ]; then
         echo "[ERROR] Lock file $lock_path is a symbolic link! Aborting to prevent symlink attacks." >&2
         return 75
+    fi
+    if [ -e "$lock_path" ] && [ ! -f "$lock_path" ]; then
+        echo "[ERROR] Lock file $lock_path is not a regular file! Aborting." >&2
+        return 75
+    fi
+    if [ "${EUID:-$(id -u)}" -eq 0 ] && [ -f "$lock_path" ] && command -v stat >/dev/null 2>&1; then
+        local _lk_owner _lk_perms
+        _lk_owner=$(stat -c "%u" "$lock_path" 2>/dev/null || echo "")
+        _lk_perms=$(stat -c "%a" "$lock_path" 2>/dev/null || echo "")
+        if [ -n "$_lk_owner" ] && [ "$_lk_owner" != "0" ]; then
+            echo "[ERROR] Lock file $lock_path is not owned by root (uid $_lk_owner)! Aborting." >&2
+            return 75
+        fi
+        if [[ "$_lk_perms" =~ [2367]$ ]] || [[ "$_lk_perms" =~ [2367][0-7]$ ]]; then
+            echo "[ERROR] Lock file $lock_path is group/world-writable (mode $_lk_perms)! Aborting." >&2
+            return 75
+        fi
     fi
 
     local start_time
@@ -9885,6 +9902,8 @@ log = logging.getLogger("vpn-diagnostics")
 
 # Concurrency and rate limiter synchronization
 _mtr_semaphore = threading.Semaphore(MAX_CONCURRENT_MTR)
+_stream_semaphore = threading.BoundedSemaphore(16)
+_ZERO_CHUNK = b"\x00" * DEFAULT_CHUNK_SIZE
 _rate_store = {}
 _active_mtr_ips = set()
 _active_lock = threading.Lock()
@@ -10081,6 +10100,8 @@ def run_mtr(target_ip: str, count: int) -> dict:
 
 
 class DiagnosticsHandler(BaseHTTPRequestHandler):
+    timeout = 30
+
     def log_message(self, fmt, *args):
         log.debug("http: " + fmt, *args)
 
@@ -10140,26 +10161,30 @@ class DiagnosticsHandler(BaseHTTPRequestHandler):
                     size_param = m.group(1)
 
             total_bytes = parse_size_bytes(size_param)
-            self.send_response(200)
-            self.send_header("Content-Type", "application/octet-stream")
-            self.send_header("Content-Length", str(total_bytes))
-            self.send_header("Content-Disposition", f'attachment; filename="test-{total_bytes}.bin"')
-            self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.end_headers()
-
-            chunk = b"\x00" * DEFAULT_CHUNK_SIZE
-            bytes_left = total_bytes
+            if not _stream_semaphore.acquire(blocking=False):
+                self._send_json(429, {"error": "too many concurrent speedtest streams"})
+                return
             try:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(total_bytes))
+                self.send_header("Content-Disposition", f'attachment; filename="test-{total_bytes}.bin"')
+                self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+
+                bytes_left = total_bytes
                 while bytes_left > 0:
                     send_size = min(bytes_left, DEFAULT_CHUNK_SIZE)
                     if send_size == DEFAULT_CHUNK_SIZE:
-                        self.wfile.write(chunk)
+                        self.wfile.write(_ZERO_CHUNK)
                     else:
-                        self.wfile.write(chunk[:send_size])
+                        self.wfile.write(_ZERO_CHUNK[:send_size])
                     bytes_left -= send_size
-            except (BrokenPipeError, ConnectionResetError):
+            except (BrokenPipeError, ConnectionResetError, TimeoutError, OSError):
                 pass
+            finally:
+                _stream_semaphore.release()
             return
 
         self._send_json(404, {"error": "not found"})
@@ -11849,7 +11874,7 @@ def get_server_pubkey():
     if m:
         priv = m.group(1)
         if EXEC_MODE == "container" and CONTAINER:
-            stdout, _, rc = run_cmd(f"docker exec -i {CONTAINER} awg pubkey 2>/dev/null || echo '{priv}' | wg pubkey 2>/dev/null", input_data=priv)
+            stdout, _, rc = run_cmd(f"docker exec -i {shlex.quote(CONTAINER)} awg pubkey 2>/dev/null || wg pubkey 2>/dev/null", input_data=priv)
         else:
             stdout, _, rc = run_cmd("awg pubkey 2>/dev/null || wg pubkey 2>/dev/null", input_data=priv)
         if rc == 0 and stdout:
@@ -11881,12 +11906,15 @@ def get_server_psk():
 
 def load_clients_table():
     txt = read_backend_file(get_clients_table_path())
-    if txt:
-        try:
-            return json.loads(txt)
-        except Exception:
-            return []
-    return []
+    if not txt or not txt.strip():
+        return []
+    try:
+        data = json.loads(txt)
+    except Exception as exc:
+        raise RuntimeError(f"Corrupt clientsTable.json ({get_clients_table_path()}): {exc}") from exc
+    if not isinstance(data, list):
+        raise RuntimeError(f"Invalid clientsTable.json format: expected list, got {type(data).__name__}")
+    return data
 
 def save_clients_table(table):
     target = get_clients_table_path()

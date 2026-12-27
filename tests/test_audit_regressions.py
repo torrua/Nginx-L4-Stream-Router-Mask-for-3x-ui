@@ -1175,12 +1175,12 @@ rm -rf "$MOCK_ROOT"
 
 
     def test_get_wan_ip_uses_cache(self):
-        """Verify get_wan_ip prefers cached /run/setup_mask_wan_ip or /tmp before calling curl."""
+        """Verify get_wan_ip prefers cached /run/setup_mask_wan_ip before calling curl (no /tmp fallback)."""
+        if not (Path("/run").is_dir() and os.access("/run", os.W_OK)):
+            self.skipTest("Writable /run is required (no insecure /tmp cache fallback)")
         res = run_shell("""
 source src/common/preflight.sh
 cache_file="/run/setup_mask_wan_ip"
-touch /run/.test_w 2>/dev/null || cache_file="/tmp/setup_mask_wan_ip"
-rm -f /run/.test_w 2>/dev/null || true
 echo "203.0.113.42" > "$cache_file"
 ip=$(get_wan_ip)
 printf "RESOLVED_IP=[%s]" "$ip"

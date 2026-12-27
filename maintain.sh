@@ -401,10 +401,27 @@ acquire_stack_lock() {
     local lock_dir="${lock_path%/*}"
     [ -d "$lock_dir" ] || mkdir -p "$lock_dir" 2>/dev/null || true
 
-    # Security check: lock file must NOT be a symlink (T07.C07)
+    # Security check: lock file must NOT be a symlink or owned by another user (T07.C07)
     if [ -L "$lock_path" ]; then
         echo "[ERROR] Lock file $lock_path is a symbolic link! Aborting to prevent symlink attacks." >&2
         return 75
+    fi
+    if [ -e "$lock_path" ] && [ ! -f "$lock_path" ]; then
+        echo "[ERROR] Lock file $lock_path is not a regular file! Aborting." >&2
+        return 75
+    fi
+    if [ "${EUID:-$(id -u)}" -eq 0 ] && [ -f "$lock_path" ] && command -v stat >/dev/null 2>&1; then
+        local _lk_owner _lk_perms
+        _lk_owner=$(stat -c "%u" "$lock_path" 2>/dev/null || echo "")
+        _lk_perms=$(stat -c "%a" "$lock_path" 2>/dev/null || echo "")
+        if [ -n "$_lk_owner" ] && [ "$_lk_owner" != "0" ]; then
+            echo "[ERROR] Lock file $lock_path is not owned by root (uid $_lk_owner)! Aborting." >&2
+            return 75
+        fi
+        if [[ "$_lk_perms" =~ [2367]$ ]] || [[ "$_lk_perms" =~ [2367][0-7]$ ]]; then
+            echo "[ERROR] Lock file $lock_path is group/world-writable (mode $_lk_perms)! Aborting." >&2
+            return 75
+        fi
     fi
 
     local start_time

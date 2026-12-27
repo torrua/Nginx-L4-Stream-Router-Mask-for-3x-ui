@@ -49,6 +49,8 @@ log = logging.getLogger("vpn-diagnostics")
 
 # Concurrency and rate limiter synchronization
 _mtr_semaphore = threading.Semaphore(MAX_CONCURRENT_MTR)
+_stream_semaphore = threading.BoundedSemaphore(16)
+_ZERO_CHUNK = b"\x00" * DEFAULT_CHUNK_SIZE
 _rate_store = {}
 _active_mtr_ips = set()
 _active_lock = threading.Lock()
@@ -245,6 +247,8 @@ def run_mtr(target_ip: str, count: int) -> dict:
 
 
 class DiagnosticsHandler(BaseHTTPRequestHandler):
+    timeout = 30
+
     def log_message(self, fmt, *args):
         log.debug("http: " + fmt, *args)
 
@@ -304,26 +308,30 @@ class DiagnosticsHandler(BaseHTTPRequestHandler):
                     size_param = m.group(1)
 
             total_bytes = parse_size_bytes(size_param)
-            self.send_response(200)
-            self.send_header("Content-Type", "application/octet-stream")
-            self.send_header("Content-Length", str(total_bytes))
-            self.send_header("Content-Disposition", f'attachment; filename="test-{total_bytes}.bin"')
-            self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.end_headers()
-
-            chunk = b"\x00" * DEFAULT_CHUNK_SIZE
-            bytes_left = total_bytes
+            if not _stream_semaphore.acquire(blocking=False):
+                self._send_json(429, {"error": "too many concurrent speedtest streams"})
+                return
             try:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(total_bytes))
+                self.send_header("Content-Disposition", f'attachment; filename="test-{total_bytes}.bin"')
+                self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+
+                bytes_left = total_bytes
                 while bytes_left > 0:
                     send_size = min(bytes_left, DEFAULT_CHUNK_SIZE)
                     if send_size == DEFAULT_CHUNK_SIZE:
-                        self.wfile.write(chunk)
+                        self.wfile.write(_ZERO_CHUNK)
                     else:
-                        self.wfile.write(chunk[:send_size])
+                        self.wfile.write(_ZERO_CHUNK[:send_size])
                     bytes_left -= send_size
-            except (BrokenPipeError, ConnectionResetError):
+            except (BrokenPipeError, ConnectionResetError, TimeoutError, OSError):
                 pass
+            finally:
+                _stream_semaphore.release()
             return
 
         self._send_json(404, {"error": "not found"})

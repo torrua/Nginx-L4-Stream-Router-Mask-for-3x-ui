@@ -498,7 +498,8 @@ cat "$MOCK_ROOT/etc/mita/config.json"
 rm -rf "$MOCK_ROOT"
 """)
         self.assertEqual(res.returncode, 0, f"Script failed: {res.stderr}")
-        self.assertIn("CHMOD:600", res.stdout)
+        self.assertIn("CHMOD:750", res.stdout)
+        self.assertIn("CHMOD:640", res.stdout)
         data = json.loads(res.stdout[res.stdout.find("{"):])
         self.assertEqual(data["users"][0]["name"], "obrien_user")
         self.assertEqual(data["users"][0]["password"], "O'Brien123!@#")

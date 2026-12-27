@@ -308,6 +308,9 @@ class TestAuditV91Fixes(unittest.TestCase):
             def sendall(self, b):
                 self.wfile.write(b)
 
+            def settimeout(self, timeout):
+                pass
+
         # 1. Backend: GET /down, /download, /getip, /getIP must all return 200 OK
         for path in [
             "/api/st/down?size=1k",

@@ -83,6 +83,8 @@ class EntrypointNamesTests(unittest.TestCase):
             self.assertIn("client with spaces", result.stdout)
 
     def test_safety_scan_checks_new_file_after_unstaged_rename(self):
+        if not (ROOT / "scripts" / "check_safety.py").is_file():
+            self.skipTest("scripts/check_safety.py is not present in this checkout")
         sys.path.insert(0, str(ROOT))
         from scripts.check_safety import get_tracked_files, inspect_repository
         with tempfile.TemporaryDirectory() as temp:

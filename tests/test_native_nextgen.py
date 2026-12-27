@@ -458,11 +458,18 @@ rm -rf "$MOCK_ROOT"
         self.assertIn("Caddyfile --adapter caddyfile", out)
 
     def test_setup_dnstt_service_real_invocation(self):
-        """Invoke setup_dnstt_service from src/installer/steps.sh and inspect generated keys and unit."""
-        res = run_shell("""
+        """Invoke setup_dnstt_service from bundled src/installer/steps.sh and inspect generated keys and unit."""
+        from scripts.build import SRC_DIR, bundle_file
+        import tempfile
+        bundled_steps = bundle_file(SRC_DIR / "installer/steps.sh", SRC_DIR)
+        with tempfile.NamedTemporaryFile("w", suffix=".sh", encoding="utf-8", newline="\n", delete=False) as tf:
+            tf.write(bundled_steps)
+            steps_path = tf.name.replace("\\", "/")
+        try:
+            res = run_shell(f"""
 set -euo pipefail
-log(){ echo "LOG:$*"; }; ok(){ echo "OK:$*"; }; warn(){ echo "WARN:$*"; }; die(){ echo "DIE:$*"; exit 1; };
-is_true(){ [[ "${1:-0}" == "1" || "${1,,}" == "y" || "${1,,}" == "true" ]]; }
+log(){{ echo "LOG:$*"; }}; ok(){{ echo "OK:$*"; }}; warn(){{ echo "WARN:$*"; }}; die(){{ echo "DIE:$*"; exit 1; }};
+is_true(){{ [[ "${{1:-0}}" == "1" || "${{1,,}}" == "y" || "${{1,,}}" == "true" ]]; }}
 
 MOCK_ROOT=$(mktemp -d)
 mkdir -p "$MOCK_ROOT/etc/dnstt" "$MOCK_ROOT/etc/systemd/system" "$MOCK_ROOT/usr/local/bin"
@@ -470,13 +477,13 @@ printf '#!/bin/sh\nexit 0\n' > "$MOCK_ROOT/usr/local/bin/dnstt-server"
 chmod +x "$MOCK_ROOT/usr/local/bin/dnstt-server"
 export LOCAL_BIN_DIR="$MOCK_ROOT/usr/local/bin"
 
-systemctl(){ echo "MOCK_SYSTEMCTL:$*"; }
+systemctl(){{ echo "MOCK_SYSTEMCTL:$*"; }}
 
 DNSTT_PORT=53053
 SS2022_PORT=8388
 DNSTT_DOMAIN="t.example.com"
 
-source src/installer/steps.sh
+source "{steps_path}"
 
 eval "$(declare -f setup_dnstt_service | sed "s|/etc/dnstt|$MOCK_ROOT/etc/dnstt|g" | sed "s|/etc/systemd/system|$MOCK_ROOT/etc/systemd/system|g")"
 
@@ -489,6 +496,8 @@ echo "--- SERVICE ---"
 cat "$MOCK_ROOT/etc/systemd/system/dnstt-server.service"
 rm -rf "$MOCK_ROOT"
 """)
+        finally:
+            Path(steps_path).unlink(missing_ok=True)
         self.assertEqual(res.returncode, 0, f"Script failed: {res.stderr}")
         out = res.stdout
         self.assertIn("KEY_OK", out)

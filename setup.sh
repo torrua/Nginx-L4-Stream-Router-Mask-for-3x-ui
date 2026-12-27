@@ -14867,7 +14867,7 @@ with open(pub_file, 'w') as pf:
     pf.write(pub_hex + '\n')
 EOF_DNSTT_KEY
             if [ ! -s /etc/dnstt/server.key ] || [ ! -s /etc/dnstt/server.pub ]; then
-                err "Не удалось сгенерировать валидную пару ключей Curve25519 для DNSTT."
+                warn "Не удалось сгенерировать валидную пару ключей Curve25519 для DNSTT."
                 return 1
             fi
         fi

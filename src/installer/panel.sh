@@ -60,6 +60,7 @@ install_step_panel() {
             export INBOUND_TRAFFIC_RESET_DAY="${INBOUND_TRAFFIC_RESET_DAY:-1}"
             export SUB_UPDATES
             export SUB_ENCRYPT
+            export SUB_PAGE_ENABLE
             export SUB_CLASH_PATH
             export BLOCK_SMTP
             export BLOCK_LAN

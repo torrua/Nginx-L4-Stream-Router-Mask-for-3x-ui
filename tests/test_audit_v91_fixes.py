@@ -480,6 +480,27 @@ do_restore_rollback "{rb_dir.as_posix()}"
         self.assertIn('"amnezia-awg2"', manage_clients_py)
         self.assertIn('"format_version": 1', manage_clients_py)
 
+    def test_15_v3135_sub_page_enable_support(self):
+        """[P1] Verify 3X-UI v3.13.5 subPageEnable propagation and stealth docs."""
+        reconcile_py = (ROOT_DIR / "src" / "panel" / "reconcile.py").read_text(encoding="utf-8")
+        env_example = (ROOT_DIR / "server-setup.env.example").read_text(encoding="utf-8")
+        checkpoint_sh = (ROOT_DIR / "src" / "common" / "checkpoint.sh").read_text(encoding="utf-8")
+        configure_sh = (ROOT_DIR / "src" / "panel" / "configure.sh").read_text(encoding="utf-8")
+        maintain_sh = (ROOT_DIR / "src" / "entrypoints" / "maintain.main.sh").read_text(encoding="utf-8")
+        panel_sh = (ROOT_DIR / "src" / "installer" / "panel.sh").read_text(encoding="utf-8")
+        env_sh = (ROOT_DIR / "src" / "system" / "env.sh").read_text(encoding="utf-8")
+        banner_sh = (ROOT_DIR / "src" / "tui" / "banner.sh").read_text(encoding="utf-8")
+
+        self.assertIn('os.environ.get("SUB_PAGE_ENABLE"', reconcile_py)
+        self.assertIn('"subPageEnable": sub_page_enable', reconcile_py)
+        self.assertIn('SUB_PAGE_ENABLE="true"', env_example)
+        self.assertIn('SUB_PAGE_ENABLE="true"', banner_sh)
+        self.assertIn("SUB_PAGE_ENABLE", checkpoint_sh)
+        self.assertIn("export SUB_PAGE_ENABLE", configure_sh)
+        self.assertIn("export SUB_PAGE_ENABLE", maintain_sh)
+        self.assertIn("export SUB_PAGE_ENABLE", panel_sh)
+        self.assertIn('SUB_PAGE_ENABLE="${SUB_PAGE_ENABLE:-}"', env_sh)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2968,6 +2968,7 @@ fi
 export TIME_LOCATION="${TIME_LOCATION:-${SYSTEM_TZ:-Europe/Moscow}}"
 export SUB_UPDATES="${SUB_UPDATES:-1}"
 export SUB_ENCRYPT="${SUB_ENCRYPT:-true}"
+export SUB_PAGE_ENABLE="${SUB_PAGE_ENABLE:-}"
 export BLOCK_SMTP="${BLOCK_SMTP:-y}"
 export ENABLE_WSTUNNEL="${ENABLE_WSTUNNEL:-n}"
 export WSTUNNEL_PREFIX="${WSTUNNEL_PREFIX:-}"
@@ -3954,6 +3955,13 @@ else:
 time_location = os.environ.get("TIME_LOCATION", "Europe/Moscow").strip()
 sub_updates = os.environ.get("SUB_UPDATES", "1").strip()
 sub_encrypt = os.environ.get("SUB_ENCRYPT", "true").strip().lower()
+sub_page_enable_raw = os.environ.get("SUB_PAGE_ENABLE", "").strip().lower()
+if sub_page_enable_raw in ("false", "0", "n", "no"):
+    sub_page_enable = "false"
+elif sub_page_enable_raw in ("true", "1", "y", "yes"):
+    sub_page_enable = "true"
+else:
+    sub_page_enable = existing_settings.get("subPageEnable", "true").strip().lower() or "true"
 block_smtp = os.environ.get("BLOCK_SMTP", "y").strip().lower() in ("1", "y", "true")
 block_lan = os.environ.get("BLOCK_LAN", "y").strip().lower() in ("1", "y", "true")
 web_listen = os.environ.get("WEB_LISTEN", "").strip()
@@ -3986,7 +3994,8 @@ settings_updates = {
     "subKeyFile": "",
     "timeLocation": time_location,
     "subUpdates": sub_updates,
-    "subEncrypt": sub_encrypt
+    "subEncrypt": sub_encrypt,
+    "subPageEnable": sub_page_enable
 }
 
 if sub_title:

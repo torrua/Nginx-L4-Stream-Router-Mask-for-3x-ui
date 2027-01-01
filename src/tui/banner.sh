@@ -259,6 +259,9 @@ SUB_UPDATES="1"
 # Кодирование содержимого подписки в Base64 для защиты от открытой передачи ссылок [true/false]
 SUB_ENCRYPT="true"
 
+# HTML-страница подписки для браузеров (3X-UI v3.13.5+): false = отдавать 404 на Accept:text/html и ?format=info [true/false]
+SUB_PAGE_ENABLE="true"
+
 # Блокировка спам-трафика по порту 25 в Xray (порты 465 и 587 для обычной почты остаются открытыми) [y/n]
 BLOCK_SMTP="y"
 
